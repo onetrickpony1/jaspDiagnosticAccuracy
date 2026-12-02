@@ -5,21 +5,22 @@ This repository has two public branches:
 - `main` holds the released version. It changes only at a release.
 - `dev` is where new features and fixes land first, including ones that are still being checked. Pull requests go to `dev`.
 
-A change can go to `dev` once its tests pass and a review has passed it, with a line in `CHANGELOG.md` under "## Unreleased". A feature that is not finished can be on `dev` if the README and the help page mark it as experimental.
+A change can go to `dev` once its tests pass and a review has passed it. A change that users will notice also gets a line in `CHANGELOG.md` under "## Unreleased". A feature that is not finished can be on `dev` if the README and the help page mark it as experimental.
 
 ## Checklist: merging `dev` into `main`
 
-A release merges all of `dev` into `main`. Every step is done on the exact commit that will be released.
+A release puts all of `dev` on `main`. Every step is done on the exact commit that will be released, so the release preparation comes first.
 
-1. **Tests and validation pass.** The unit tests pass on GitHub Actions (the `unit-tests` workflow) and locally. The validation scripts in `dev/validation/` run with every check passing.
-2. **One review of the whole change.** A reviewer reads the full difference between `main` and `dev`, not each change on its own, because problems often come from how changes interact.
-3. **The real app.** The `.JASPModule` files are built from this commit (the `build-bundles` workflow) and installed in JASP on Linux and Windows at least. Every analysis is run with every option on the example files, with screenshots. macOS is tested too whenever someone can.
-4. **Old saved files still open.** A `.jasp` file saved with the previous release opens with the same settings and output. `tests/testthat/test-upgrades.R` checks the option renames; the app check opens the file itself.
-5. **The texts are true.** The README, the help pages and the changelog are checked against the module's behaviour and their sources. Every claim has evidence.
-6. **No new bugs.** No open issue with the `bug` label was caused by a change since the last release. Nothing experimental is shown to users without being marked as experimental.
-7. **A short wait.** The release candidate stays on `dev` for about a week before the release, so the maintainer and early testers can try it.
-8. **The release.** Bump the version in `DESCRIPTION`. Move the "## Unreleased" entries in `CHANGELOG.md` under the new version with the date. Merge `dev` into `main`, tag the commit `vX.Y.Z`, build the module files and publish the release with them.
+1. Prepare the release on `dev`. Bump the version in `DESCRIPTION`. Set `toVersion` in `inst/Upgrades.qml` to the same version (`tests/testthat/test-upgrades.R` checks this), with a rename entry for every option renamed since the last release. Move the "## Unreleased" entries in `CHANGELOG.md` under the new version with the date. Commit this. It is the release candidate, and the steps below test it.
+2. Tests and validation pass. The unit tests pass on GitHub Actions (the `unit-tests` workflow) and locally. The validation runs with every check passing: `Rscript dev/validation/reference.R` from the repository root, in an R that has pROC and ROCR (`dev/validation/README.md` says which versions and how).
+3. One review of the whole change. A reviewer reads the full difference between `main` and `dev`, not each change on its own, because problems often come from how changes interact.
+4. The real app. Build the `.JASPModule` files from this commit: Windows and macOS with the `build-bundles` workflow, Linux on a Linux machine with the JASP Flatpak (the workflow does not build it). Install them in JASP on Linux and Windows at least, and run ROC Curve with every option on the example files, with screenshots. Test macOS too whenever someone can.
+5. Old saved files still open. A `.jasp` file saved with each earlier release opens with the same settings and output. `tests/testthat/test-upgrades.R` checks the option renames on the files in `tests/testthat`; the app check opens the files themselves. At each release, save the aSAH example with the new version and add it to `tests/testthat` for the next one.
+6. The texts are true. The README, the help pages and the changelog are checked against the module's behaviour and their sources. Every claim has evidence.
+7. No new bugs. No open issue with the `bug` label was caused by a change since the last release. Nothing experimental is shown to users without being marked as experimental.
+8. A short wait. The release candidate stays on `dev` for about a week, so the maintainer and early testers can try it. If anything changes in that week, the steps above start again on the new commit.
+9. The release. Fast-forward `main` to the tested commit, so `main` gets no new merge commit. Tag it `vX.Y.Z`, and publish the release with the module files built in step 4.
 
 ## Urgent fixes
 
-If a serious bug turns up in a release, the fix starts from `main` on its own branch. It goes out as a patch release after its tests and a review. Then `main` is merged back into `dev`.
+If a serious bug turns up in a release, the fix starts from `main`, on its own branch, and its pull request targets `main`, not `dev`. It goes out as a patch release after steps 1, 2, 4, 6 and 9 above; the full review of `dev`, the old-file check and the week on `dev` are skipped. Then `main` is merged into `dev`.
