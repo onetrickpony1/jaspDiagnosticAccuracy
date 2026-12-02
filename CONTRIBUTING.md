@@ -16,12 +16,12 @@ For a wrong number, say which value you expected and where it comes from, for ex
 
 ## 1. For developers and statisticians
 
-1. Fork the repository and create a branch for your change.
+1. Fork the repository and create a branch for your change from `dev`, not `main`. `main` changes only at a release.
 2. Set up the module as described in the README ("Installation", "As a development module").
 3. Make the change. Follow the rules in [AGENTS.md](AGENTS.md): option and output names follow `dev/interface.md`, the default output stays the AUC table only, and tests compare against independently computed values, never against the module's own output.
 4. Run the tests, as described in [AGENTS.md](AGENTS.md) ("Running the tests and the validation"). If you change a statistic, also run the validation script.
 5. Add a line to `CHANGELOG.md` under "## Unreleased" for any change users will notice.
-6. Open a pull request that says what the change does and how you checked it.
+6. Open a pull request against `dev` that says what the change does and how you checked it.
 
 Reviews of the statistics are as welcome as code. If you think a method, a default or a statement on the help page is wrong, open an issue with your source.
 

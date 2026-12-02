@@ -14,6 +14,8 @@
 
 **Work in progress** (version 0.1.1): options and output may still change.
 
+Branches: `main` holds the released version. `dev` is where new features and fixes land first, including ones that are still being checked. Install from `main` or the releases page unless you want to try something early.
+
 An ROC curve shows how well a test score separates two groups, for example patients with and without a disease. The score can be a lab value, a rating or a risk score. In this module the score is called a marker.
 
 The analysis answers questions such as:
