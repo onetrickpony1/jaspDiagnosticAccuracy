@@ -13,7 +13,7 @@
 
 <img src='inst/icons/diagnosticAccuracy.svg' width='148' height='112' align='right'/>
 
-**JASP Diagnostic Accuracy module** is a community add-on module for JASP. It has one analysis, **ROC Curve**. It is not made or endorsed by the JASP team.
+**JASP Diagnostic Accuracy module** is a community add-on module for JASP. It has one analysis, **ROC Curve**, and on `dev` a second one that is still experimental, **Bayesian ROC Curve**. It is not made or endorsed by the JASP team.
 
 **Work in progress** (version 0.1.1): options and output may still change.
 
@@ -96,6 +96,18 @@ With the default options the output is the AUC table only. The other tables and 
 - **Sensitivity and Specificity by Threshold** plot.
 
 Footnotes are few. The AUC table gives the positive level and the direction. Under the bootstrap it gives the number of bootstrap samples and says that the SE, z, p and the comparison stay DeLong; under the logit interval it says so. The comparison table names the test, and with Holm correction on, the number of comparisons. The cut-off table says when the threshold was chosen from the data, so its statistics are optimistic. The cut-off and coordinates tables give the prevalence: with the sample prevalence, a warning that PPV and NPV do not apply to case-control data; with a custom prevalence, its value. Other footnotes appear only when they apply, for example when rows were left out, a marker has no curve or a cell is undefined. The plots have no text inside the image; a marker without a curve is left out of them. The help page (the (i) button in JASP) explains the methods, the classification rule and every column.
+
+## Analysis: Bayesian ROC Curve (experimental)
+
+**Experimental, on `dev` only.** Options and output may still change, and it is not in a release yet. The help page is to follow.
+
+It is in the module's menu under Bayesian. It uses the latent normal model of JASP's Bayesian Mann-Whitney test (van Doorn, Ly, Marsman and Wagenmakers, 2020), with the AUC as a function of the effect size δ and a Cauchy prior on δ whose width you set.
+
+- **AUC table** (default): per marker, the Bayes factor for AUC = 0.5 against the alternative (two-sided or one-sided) with its error, the posterior median of the AUC with its credible interval, and R-hat; the Monte Carlo error as an option.
+- **Plots** (off by default): the prior and posterior of δ with an AUC axis, a Bayes factor robustness check over prior widths, and the ROC curve.
+- **AUC without a distributional model (Bayesian bootstrap)**, **Compare markers (Bayesian bootstrap)** and **Cut-off table** (off by default).
+
+The binormal assumption checks are not built yet; see `ROADMAP.md`. The specification and its decisions are in `dev/interface.md` (from "Bayesian ROC Curve"), and the validation in `dev/validation/README.md`.
 
 ## R Packages
 
@@ -203,6 +215,7 @@ The Hanley & McNeil standard error (0.032) uses their own formula, so the module
 - Hanley, J. A., & McNeil, B. J. (1982). The meaning and use of the area under a receiver operating characteristic (ROC) curve. *Radiology, 143*(1), 29-36. https://doi.org/10.1148/radiology.143.1.7063747
 - Robin, X., Turck, N., Hainard, A., Tiberti, N., Lisacek, F., Sanchez, J.-C., & Müller, M. (2011). pROC: An open-source package for R and S+ to analyze and compare ROC curves. *BMC Bioinformatics, 12*, 77. https://doi.org/10.1186/1471-2105-12-77
 - Turck, N., Vutskits, L., Sanchez-Pena, P., Robin, X., Hainard, A., Gex-Fabry, M., Fouda, C., Bassem, H., Mueller, M., Lisacek, F., Puybasset, L., & Sanchez, J.-C. (2010). A multiparameter panel method for outcome prediction following aneurysmal subarachnoid hemorrhage. *Intensive Care Medicine, 36*(1), 107-115. https://doi.org/10.1007/s00134-009-1641-y
+- van Doorn, J., Ly, A., Marsman, M., & Wagenmakers, E.-J. (2020). Bayesian rank-based hypothesis testing for the rank sum test, the signed rank test, and Spearman's ρ. *Journal of Applied Statistics, 47*(16), 2984-3006. https://doi.org/10.1080/02664763.2019.1709053
 - Youden, W. J. (1950). Index for rating diagnostic tests. *Cancer, 3*(1), 32-35. https://doi.org/10.1002/1097-0142(1950)3:1<32::AID-CNCR2820030106>3.0.CO;2-3
 
 ## Licence

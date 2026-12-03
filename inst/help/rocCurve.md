@@ -10,6 +10,7 @@ The AUC is the probability that the marker ranks a randomly chosen positive case
 - The cases are independent of each other.
 - For the paired comparison, both markers are measured on the same cases.
 - The test of AUC = 0.5, the DeLong intervals and the paired comparison use a normal approximation, which works best when each class has many cases.
+  - To check it, run the analysis again with AUC Confidence Interval set to Bootstrap. The bootstrap interval does not use the normal approximation. If the two intervals are close, the approximation works well for your data.
 - With the sample prevalence, the data are a random sample from the population where the test will be used (see "Prevalence for PPV and NPV").
 
 ### Input

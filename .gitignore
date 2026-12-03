@@ -60,3 +60,6 @@ Thumbs.db
 
 _processedLockFile.lock
 Rplots.pdf
+
+# Cache of dev/validation/bayes-phase2.R (fits, rerunnable)
+dev/validation/phase2-cache/
