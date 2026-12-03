@@ -40,9 +40,9 @@ The input form and the default output, the AUC table (example `rocCurve-aSAH.jas
 </tr>
 </table>
 
-The cut-off table at the Youden index, with confidence intervals, predictive values and likelihood ratios:
+The cut-off table at the Youden index, with confidence intervals, predictive values, likelihood ratios and its notes:
 
-<img src='screenshots/03-cutoff-table-youden.png' alt='Cut-off table for s100b and ndka at the Youden index' width='100%'/>
+<img src='screenshots/03-cutoff-table-youden.png' alt='Cut-off table for s100b and ndka at the Youden index, with its notes on the sample prevalence and the threshold chosen from the data' width='100%'/>
 
 The paired comparison of two AUCs (DeLong's test):
 
@@ -75,11 +75,11 @@ The top of the help page, which the (i) button of the analysis opens:
 - **Positive level**: the level that counts as positive. By default this is the second level.
 - **Test Variables**: one or more markers (scale or ordinal).
 - **Direction**: "Higher values indicate positive" (the default) or "Lower values indicate positive". The direction is never chosen from the data.
-- **AUC Confidence Interval**: DeLong (the default) or a stratified bootstrap (100 to 100,000 bootstrap samples, 2,000 by default).
+- **AUC Confidence Interval**: DeLong (the default), DeLong on the logit scale, or a stratified bootstrap (100 to 100,000 bootstrap samples, 2,000 by default). Only the interval changes: the SE, z, p and the comparison of AUCs always use DeLong's method.
 - **Confidence level**: 95% by default. It applies to every interval in the output.
 - **Cut-off table** (off by default), with the **Cut-off Criterion**: Youden index (the default), closest to (0, 1), fixed sensitivity, fixed specificity, or a threshold you enter.
 - **Prevalence for PPV and NPV**: the sample prevalence (the default) or a value you enter.
-- **Compare markers** (off by default; needs two or more markers).
+- **Compare markers** (off by default; needs two or more markers), with **Holm correction** (off by default) for the p values.
 - **Coordinates table** (off by default).
 - **Plots** (off by default): the ROC curve, and sensitivity and specificity by threshold.
 - **Set seed**: makes the bootstrap interval repeatable.
@@ -90,12 +90,12 @@ With the default options the output is the AUC table only. The other tables and 
 
 - **Area Under the ROC Curve**: per marker, the number of positive and negative cases, the AUC, its DeLong standard error, the confidence interval, and z and p for the test of AUC = 0.5.
 - **Cut-off**: per marker, the chosen threshold with sensitivity and specificity (each with a Clopper-Pearson interval), PPV, NPV, LR+, LR−, accuracy and Youden's J. When several thresholds are exactly equally good under the Youden index or closest to (0, 1), each gets its own row. The fixed sensitivity and fixed specificity criteria break ties, so they give one row.
-- **Paired Comparison of AUCs**: DeLong's test for each pair of markers, with the difference, its confidence interval, z and p.
+- **Paired Comparison of AUCs**: DeLong's test for each pair of markers, with the difference, its confidence interval, z and p, and with Holm correction on, the Holm-adjusted p.
 - **Coordinates**: every threshold of each marker with sensitivity, specificity, PPV and NPV.
 - **ROC Curve** plot: all markers in one plot, with the chance diagonal. When the cut-off table is on, circles mark the chosen cut-offs, one for each tied cut-off.
 - **Sensitivity and Specificity by Threshold** plot.
 
-Footnotes are few. The AUC table gives the positive level and the direction, and the number of bootstrap samples under the bootstrap. The comparison table names the test. A custom prevalence gets a footnote in the cut-off and coordinates tables. Other footnotes appear only when they apply, for example when rows were left out, a marker has no curve or a cell is undefined. The plots have no text inside the image; a marker without a curve is left out of them. The help page (the (i) button in JASP) explains the methods, the classification rule and every column.
+Footnotes are few. The AUC table gives the positive level and the direction. Under the bootstrap it gives the number of bootstrap samples and says that the SE, z, p and the comparison stay DeLong; under the logit interval it says so. The comparison table names the test, and with Holm correction on, the number of comparisons. The cut-off table says when the threshold was chosen from the data, so its statistics are optimistic. The cut-off and coordinates tables give the prevalence: with the sample prevalence, a warning that PPV and NPV do not apply to case-control data; with a custom prevalence, its value. Other footnotes appear only when they apply, for example when rows were left out, a marker has no curve or a cell is undefined. The plots have no text inside the image; a marker without a curve is left out of them. The help page (the (i) button in JASP) explains the methods, the classification rule and every column.
 
 ## R Packages
 
@@ -166,7 +166,7 @@ The folder `examples/` has three `.jasp` files. Each one holds its data and a re
 
 ## Validation
 
-The reference values were worked out without the module's code, in base R (`dev/validation/delong.R` and `cutoffs.R`). The table lists what was checked against a second source. The script is `dev/validation/reference.R`; the details, the data and every source are in `dev/validation/README.md`. A run on 2026-11-27 in the R of JASP 0.99.0 (R 4.5.2, pROC 1.19.0.1, ROCR 1.0-11) made 1,189 checks, and all of them agreed.
+The reference values were worked out without the module's code, in base R (`dev/validation/delong.R` and `cutoffs.R`). The table lists what was checked against a second source. The script is `dev/validation/reference.R`; the details, the data and every source are in `dev/validation/README.md`. A run on 2026-12-03 in the R of JASP 0.99.0 (R 4.5.2, pROC 1.19.0.1, ROCR 1.0-11) made 1,225 checks, and all of them agreed.
 
 | What was checked | Against | Agreement |
 |---|---|---|
@@ -179,9 +179,13 @@ The reference values were worked out without the module's code, in base R (`dev/
 | Sensitivity and specificity intervals | `binom.test` (Clopper-Pearson) | the reference values are `binom.test`'s |
 | Random data: two seeds for each of n = 2, 3, 5, 20, 200, 2,000 and 20,000, three kinds of marker, both directions. AUC, DeLong SE and CI, the paired test, sensitivity and specificity at every threshold, and the best thresholds (Youden; closest to (0, 1) while n positive times n negative is below 2^26) | pROC `auc`, `var`, `ci.auc`, `roc.test`, `coords`; ROCR for the AUC up to n = 2,000 | relative tolerance 1e-12 (1e-9 for the paired z, p and CI) |
 | The stratified bootstrap interval, n = 10, 200 and 2,000, both directions, with the same seed (base R) | pROC `ci.auc` | relative tolerance 1e-12 |
+| The DeLong interval on the logit scale: `aSAH` in both directions, a 90% level, and a high AUC (0.975) where the DeLong interval is cut at 1 | the same formula written with `log()` and `exp()` and the base-R DeLong SE, and with pROC's `var`; a numerical derivative of the logit for the delta method | relative tolerance 1e-12 (1e-8 for the derivative) |
+| Holm's adjustment of the comparison p values: the three `aSAH` pairs, and sets with a missing p, ties, the cap at 1 and a p of 0 | Holm (1979) written out in base R, and `stats::p.adjust(method = "holm")` | relative tolerance 1e-12 |
 | One data set of 50,000 cases and 50,000 controls, one rounded marker and a noisy copy, direction "<": AUC, DeLong SE, the paired test, every threshold, the best Youden threshold and the bootstrap interval (100 samples, two seeds) | pROC `auc`, `var`, `roc.test`, `coords`, `ci.auc` | relative tolerance 1e-12 (1e-9 for the paired z, p and CI) |
 
 pROC has no test of AUC = 0.5 for a single marker. So the single-marker z and p were checked by formula: z = (AUC - 0.5) / SE and its two-sided normal p, with the base-R DeLong SE, which agrees with pROC's `var`.
+
+The tests in `tests/testthat/test-delongPlacements.R` compare the module's DeLong variance, interval and paired test, built on pROC's internal `delongPlacements`, with pROC's public `var`, `ci.auc` and `roc.test` on every test run, on data with and without ties.
 
 The tests in `tests/testthat/test-rocCurve.R` run the analysis on the same data and compare its output with these reference values. Most cells are compared at a relative tolerance of 1e-6.
 

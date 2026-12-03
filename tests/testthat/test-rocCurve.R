@@ -56,25 +56,66 @@ test_that("Ties between the classes get no footnote", {
   expect_false(grepl("Wald", fn, fixed = TRUE))
 })
 
-test_that("Default cut-off and coordinates tables: only notes that apply; a custom prevalence gets one in each", {
-  # The classification rule, the Clopper-Pearson intervals, the sample prevalence and pROC's thresholds are
-  # explained in the help. s100b and ndka at the Youden index give one row each and no undefined cell.
+test_that("Default cut-off and coordinates tables: only notes that apply; the prevalence note in each", {
+  # The classification rule, the Clopper-Pearson intervals and pROC's thresholds are explained in the help.
+  # s100b and ndka at the Youden index give one row each and no undefined cell. The Youden threshold is chosen
+  # from the data, so the cut-off table says its statistics are optimistic (issue #1). The sample prevalence gets
+  # a warning about case-control data in both tables (issue #3).
   options <- rocOptions(c("s100b", "ndka"))
   options$coordinatesTable <- TRUE
   results <- jaspTools::runAnalysis(analysisName, asahData(), options)
   expectNoError(results)
-  expect_identical(footnoteText(getTableElement(results, "cutoffTable")), "")
+  # jaspResults gives the table-wide notes in its own order, which here puts the prevalence note first.
+  expect_identical(footnoteText(getTableElement(results, "cutoffTable")),
+                   paste(samplePrevalenceNote, "|", dataDrivenNote))
   # The coordinates table runs from -Inf to Inf. At one end every case is positive (NPV is 0 / 0), at the other
   # none is (PPV is 0 / 0), so its note on undefined cells applies.
   undefinedNote <- "Empty PPV or NPV cells are undefined (a division by zero)."
-  expect_identical(footnoteText(getTableElement(results, "coordinatesTable")), undefinedNote)
+  expect_identical(footnoteText(getTableElement(results, "coordinatesTable")),
+                   paste(undefinedNote, "|", samplePrevalenceNote))
 
   options$prevalence <- "custom"
   options$prevalenceValue <- 0.1
   results <- jaspTools::runAnalysis(analysisName, asahData(), options)
-  expect_identical(footnoteText(getTableElement(results, "cutoffTable")), "PPV and NPV use a prevalence of 0.1.")
+  expect_identical(footnoteText(getTableElement(results, "cutoffTable")),
+                   paste("PPV and NPV use a prevalence of 0.1.", "|", dataDrivenNote))
   expect_identical(footnoteText(getTableElement(results, "coordinatesTable")),
                    paste(undefinedNote, "|", "PPV and NPV use a prevalence of 0.1."))
+})
+
+test_that("Cut-off table: the note on a threshold chosen from the data appears for every criterion but Threshold", {
+  # Ewald (2006), Leeflang et al. (2008): a threshold chosen on the same data makes its statistics optimistic.
+  # Only a threshold set in advance (the Threshold criterion) is free of this.
+  options <- rocOptions("wfns")
+  for (criterion in c("youden", "closestTopLeft", "fixedSensitivity", "fixedSpecificity")) {
+    options$cutoffCriterion <- criterion
+    results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+    expectNoError(results)
+    fn <- footnoteText(getTableElement(results, "cutoffTable"))
+    expect_true(grepl(dataDrivenNote, fn, fixed = TRUE), label = paste(criterion, "has the note"))
+  }
+  options$cutoffCriterion <- "threshold"
+  options$thresholdValue <- 4.5
+  results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+  expect_identical(footnoteText(getTableElement(results, "cutoffTable")), samplePrevalenceNote)
+})
+
+test_that("The sample prevalence note is absent with a custom prevalence and present for every criterion", {
+  options <- rocOptions("s100b")
+  options$coordinatesTable <- TRUE
+  for (criterion in c("youden", "threshold")) {
+    options$cutoffCriterion <- criterion
+    options$prevalence <- "sample"
+    results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+    for (name in c("cutoffTable", "coordinatesTable"))
+      expect_true(grepl(samplePrevalenceNote, footnoteText(getTableElement(results, name)), fixed = TRUE),
+                  label = paste(criterion, name))
+    options$prevalence <- "custom"
+    results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+    for (name in c("cutoffTable", "coordinatesTable"))
+      expect_false(grepl("sample prevalence", footnoteText(getTableElement(results, name)), fixed = TRUE),
+                   label = paste(criterion, name, "custom"))
+  }
 })
 
 test_that("Comparison table: the left-out rows note appears only when rows are left out", {
@@ -453,9 +494,15 @@ test_that("The bootstrap footnote gives the number of samples with a thousands s
   options$bootstrapSamples <- 2000
   options$setSeed <- TRUE
   results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+  # The note also says that the SE, z, p and the comparison stay DeLong (issue #4).
   expect_identical(footnoteText(getTableElement(results, "aucTable")),
-                   paste("Percentile bootstrap interval from 2,000 stratified bootstrap samples.", "|",
+                   paste("Percentile bootstrap interval from 2,000 stratified bootstrap samples.", bootstrapDelongNote, "|",
                          "Positive level: Poor. Higher marker values indicate positive."))
+
+  # Under DeLong there is no such note.
+  options$aucCiMethod <- "delong"
+  results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+  expect_false(grepl("normal approximation", footnoteText(getTableElement(results, "aucTable")), fixed = TRUE))
 })
 
 # ---------------------------------------------------------------------------------------------- cross-checks
@@ -2198,4 +2245,157 @@ test_that("Encoded column names: every label, footnote, plot label and error sho
   expectValidationError(results)
   expect_identical(as.character(results[["results"]][["errorMessage"]]),
                    "The outcome 'out \"x\"' must have exactly two levels after rows with a missing outcome are removed. Levels found: a, b, c.")
+})
+
+# ---------------------------------------------------------------------------------------------- logit interval, Holm, notes on cut-offs, prevalence and the bootstrap
+# Expected values come from dev/validation/reference.R, sections 14 and 15 (hand DeLong SE with the logit written
+# out in log() and exp(); Holm written out and checked against stats::p.adjust).
+
+refLogit <- list(
+  s100b.higher = c(lower = 0.619216938992709, upper = 0.820085749913473),
+  ndka.higher  = c(lower = 0.497330565621015, upper = 0.715404233940336),
+  wfns.higher  = c(lower = 0.735764096647305, upper = 0.886841844332612),
+  s100b.lower  = c(lower = 0.179914250086527, upper = 0.380783061007291),
+  wfns.lower   = c(lower = 0.113158155667388, upper = 0.264235903352695)
+)
+
+test_that("Logit interval matches the hand values, keeps the DeLong SE, z and p, and gets its note", {
+  for (direction in c("higher", "lower")) {
+    options <- rocOptions(c("s100b", "ndka", "wfns"))
+    options$cutoffTable <- FALSE
+    options$direction <- direction
+    options$aucCiMethod <- "delongLogit"
+    results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+    expectNoError(results)
+    rows <- getRows(results, "aucTable")
+    for (m in c("s100b", "ndka", "wfns")) {
+      key <- paste0(m, ".", direction)
+      row <- rowFor(rows, "marker", m)
+      expectCells(row, refAuc[[key]][c("auc", "se", "z", "p")], tolerance = 1e-10, label = key)
+      if (!is.null(refLogit[[key]]))
+        expectCells(row, refLogit[[key]], tolerance = 1e-10, label = paste(key, "logit"))
+    }
+    expect_identical(footnoteText(getTableElement(results, "aucTable")),
+                     paste("DeLong interval on the logit scale, transformed back.", "|",
+                           sprintf("Positive level: Poor. %s marker values indicate positive.",
+                                   if (direction == "lower") "Lower" else "Higher")))
+  }
+})
+
+test_that("Logit interval at level 0.90 matches the hand values", {
+  options <- rocOptions("s100b")
+  options$aucCiMethod <- "delongLogit"
+  options$ciLevel <- 0.90
+  results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+  expectCells(rowFor(getRows(results, "aucTable"), "marker", "s100b"),
+              c(lower = 0.638551029562056, upper = 0.807535251270995), tolerance = 1e-10)
+})
+
+test_that("Logit interval near AUC = 1 stays below 1, where the DeLong interval is cut to 1", {
+  # Controls 1 to 10, cases 8 and 11 to 19: AUC 0.975 (dev/validation/reference.R, section 14).
+  df <- data.frame(outcome = factor(rep(c("n", "p"), each = 10)), x = c(1:10, 8, 11:19))
+  options <- rocOptions("x", positiveLevel = "p")
+  options$cutoffTable <- FALSE
+  results <- jaspTools::runAnalysis(analysisName, df, options)
+  expectCells(rowFor(getRows(results, "aucTable"), "marker", "x"),
+              c(auc = 0.975, se = 0.0283823106098773, upper = 1), tolerance = 1e-10)
+  options$aucCiMethod <- "delongLogit"
+  results <- jaspTools::runAnalysis(analysisName, df, options)
+  row <- rowFor(getRows(results, "aucTable"), "marker", "x")
+  expectCells(row, c(auc = 0.975, lower = 0.799211693787454, upper = 0.997389887898171), tolerance = 1e-10)
+})
+
+test_that("Logit interval at AUC = 1 or 0: empty interval with a footnote, the other marker still runs", {
+  # dev/interface.md: the logit of 0 or 1 is not defined, so the interval is left empty with a footnote.
+  # Controls 1, 2, 3 and cases 4, 5, 6 separate perfectly: AUC 1 when higher values are positive, 0 when lower.
+  df <- data.frame(outcome = factor(rep(c("n", "p"), each = 6)), sep = c(1, 2, 3, 1, 2, 3, 4, 5, 6, 4, 5, 6),
+                   mixed = c(1, 5, 2, 6, 3, 4, 2, 6, 5, 3, 4, 7))
+  options <- rocOptions(c("sep", "mixed"), positiveLevel = "p")
+  options$cutoffTable <- FALSE
+  options$aucCiMethod <- "delongLogit"
+  for (direction in c("higher", "lower")) {
+    options$direction <- direction
+    results <- jaspTools::runAnalysis(analysisName, df, options)
+    expectNoError(results)
+    rows <- getRows(results, "aucTable")
+    sepRow <- rowFor(rows, "marker", "sep")
+    expect_equal(as.numeric(sepRow$auc), if (direction == "higher") 1 else 0)
+    expect_true(isEmptyCell(sepRow$lower) && isEmptyCell(sepRow$upper))
+    fn <- footnoteText(getTableElement(results, "aucTable"))
+    expect_match(fn, "sep: the logit interval is not defined when the AUC is 0 or 1.", fixed = TRUE)
+    expect_false(grepl("mixed: the logit", fn, fixed = TRUE))
+    # The other marker has an AUC inside (0, 1), so its interval is there and lies inside (0, 1).
+    mixedRow <- rowFor(rows, "marker", "mixed")
+    auc <- as.numeric(mixedRow$auc)
+    expect_true(auc > 0 && auc < 1)
+    expect_true(as.numeric(mixedRow$lower) > 0 && as.numeric(mixedRow$upper) < 1)
+  }
+  # Unit level: the function returns no interval at 0 and 1.
+  expect_null(jaspDiagnosticAccuracy:::.rocDelongLogitCi(1, 0, 0.95))
+  expect_null(jaspDiagnosticAccuracy:::.rocDelongLogitCi(0, 0, 0.95))
+})
+
+test_that("Holm column: absent by default, Holm-adjusted p values with a footnote when on", {
+  options <- rocOptions(c("s100b", "ndka", "wfns"))
+  options$cutoffTable <- FALSE
+  options$comparisonTable <- TRUE
+  results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+  fields <- vapply(getTableElement(results, "comparisonTable")[["schema"]][["fields"]], `[[`, "", "name")
+  expect_false("pHolm" %in% fields)
+
+  options$comparisonTableCorrectionHolm <- TRUE
+  results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+  expectNoError(results)
+  table <- getTableElement(results, "comparisonTable")
+  fields <- table[["schema"]][["fields"]]
+  holmField <- Filter(function(f) f$name == "pHolm", fields)
+  expect_equal(length(holmField), 1L)
+  expect_identical(holmField[[1]]$title, "p<sub>Holm</sub>")
+  expect_identical(holmField[[1]]$type, "pvalue")
+  rows <- table[["data"]]
+  pick <- function(a, b) Filter(function(r) r$marker1 == a && r$marker2 == b, rows)[[1]]
+  # Unadjusted p stays as it was; pHolm from dev/validation/reference.R section 15.
+  expectCells(pick("s100b", "ndka"), c(p = 0.164295175223054, pHolm = 0.164295175223054))
+  expectCells(pick("s100b", "wfns"), c(p = 0.0271757822291882, pHolm = 0.0543515644583767))
+  expectCells(pick("ndka", "wfns"), c(p = 0.00514557970691098, pHolm = 0.015436739120733))
+  expect_identical(footnoteText(table),
+                   paste("DeLong's test for two paired ROC curves. Difference = AUC of marker 1 - AUC of marker 2.", "|",
+                         "Holm's method adjusts p for 3 comparisons."))
+})
+
+test_that("Holm with one pair equals the unadjusted p", {
+  options <- rocOptions(c("s100b", "ndka"))
+  options$cutoffTable <- FALSE
+  options$comparisonTable <- TRUE
+  options$comparisonTableCorrectionHolm <- TRUE
+  results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+  table <- getTableElement(results, "comparisonTable")
+  expectCells(table[["data"]][[1]], c(p = 0.164295175223054, pHolm = 0.164295175223054))
+  expect_match(footnoteText(table), "Holm's method adjusts p for 1 comparison.", fixed = TRUE)
+})
+
+test_that("Holm leaves out a pair without a p value and says so", {
+  # a and b order the cases the same way, so their difference has SE 0 and no p (the comparison footnote). The
+  # family is the two other pairs. Expected: p.adjust(method = "holm") on the module's two unadjusted p values,
+  # whose own values are checked against roc.test in other tests.
+  set.seed(11)
+  y <- factor(rep(c("n", "p"), each = 15))
+  a <- c(rnorm(15), rnorm(15, 1))
+  df <- data.frame(outcome = y, a = a, b = 2 * a + 1, c = c(rnorm(15), rnorm(15, 0.5)))
+  options <- rocOptions(c("a", "b", "c"), positiveLevel = "p")
+  options$cutoffTable <- FALSE
+  options$comparisonTable <- TRUE
+  options$comparisonTableCorrectionHolm <- TRUE
+  results <- jaspTools::runAnalysis(analysisName, df, options)
+  expectNoError(results)
+  table <- getTableElement(results, "comparisonTable")
+  rows <- table[["data"]]
+  pick <- function(m1, m2) Filter(function(r) r$marker1 == m1 && r$marker2 == m2, rows)[[1]]
+  expect_true(isEmptyCell(pick("a", "b")$p) && isEmptyCell(pick("a", "b")$pHolm))
+  pAc <- as.numeric(pick("a", "c")$p); pBc <- as.numeric(pick("b", "c")$p)
+  expected <- stats::p.adjust(c(pAc, pBc), method = "holm")
+  expect_equal(as.numeric(pick("a", "c")$pHolm), expected[1], tolerance = 1e-12)
+  expect_equal(as.numeric(pick("b", "c")$pHolm), expected[2], tolerance = 1e-12)
+  expect_match(footnoteText(table), "Holm's method adjusts p for 2 comparisons. Pairs without a p value are not counted.",
+               fixed = TRUE)
 })

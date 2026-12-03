@@ -102,6 +102,22 @@ readSavedAnalyses <- function(file) {
   jsonlite::fromJSON(file.path(dir, "analyses.json"), simplifyVector = FALSE)[["analyses"]]
 }
 
+# Options added to the form since a release, by that release: a file saved with that version or an earlier one
+# lacks them. JASP gives such an option its default when it opens the file: AnalysisForm::bindTo takes a saved
+# value only when the file has the option's name, and JASPControl::_setInitialized binds a control without one to
+# its default (createJson()) (jasp-desktop 1204d18, the commit of JASP 0.99.0: QMLComponents/analysisform.cpp
+# lines 775 to 799, QMLComponents/controls/jaspcontrol.cpp line 920). So a new option with a default needs no
+# Upgrade entry. A renamed option is not new: the file has it under its old name, which needs a ChangeRename.
+optionsAddedSince <- list(
+  "0.1.1" = c("comparisonTableCorrectionHolm")
+)
+
+# The options a file saved with `version` may lack: those added since that version or a later one.
+optionsNewSince <- function(version) {
+  keep <- vapply(names(optionsAddedSince), function(v) jaspVersion(v) >= jaspVersion(version), logical(1))
+  unname(unlist(optionsAddedSince[keep]))
+}
+
 descriptionVersion <- function() package_version(read.dcf(descriptionFile(), fields = "Version")[1, 1])
 
 # The names of all options of the form. Since jaspTools#91, analysisOptions() reads them from the QML form but
@@ -197,8 +213,17 @@ test_that("Every saved example file, upgraded as Upgrades.qml says, has only the
     unknown <- setdiff(names(options), formOptionNames())
     expect_identical(unknown, character(0), label = paste(label, "saved options the form does not know"))
 
+    # Every option of the form is in the file, except options added since the file's version, which must have a
+    # default in the form (optionsAddedSince). A renamed option that no ChangeRename covers fails here (its new
+    # name is missing) and above (its old name is unknown).
+    missing <- setdiff(names(formOptions), names(options))
+    allowed <- optionsNewSince(savedVersion)
+    expect_identical(setdiff(missing, allowed), character(0),
+                     label = paste(label, "options of the form missing from the file that are not new since its version"))
+    for (name in intersect(missing, allowed))
+      expect_false(is.null(formOptions[[name]]), label = paste(label, name, "has a default in the form"))
+
     if (label == "upgrade-0.1.0-aSAH.jasp") {
-      expect_true(all(names(formOptions) %in% names(options)), label = paste(label, "has every option of the form"))
       expect_equal(options$bootstrapSamples, 2000)
       expect_true(isTRUE(options$comparisonTable))
     }
@@ -212,5 +237,26 @@ test_that("Every saved example file, upgraded as Upgrades.qml says, has only the
     # The 0.1.0 example file has "Compare markers" on, so the comparison table must be there after the renames.
     if (label == "upgrade-0.1.0-aSAH.jasp")
       expect_equal(length(getRows(results, "comparisonTable")), 3L)
+    # Options added later are off by default, so the comparison table keeps the columns it had: no Holm column.
+    if (isTRUE(options$comparisonTable)) {
+      fields <- vapply(getTableElement(results, "comparisonTable")[["schema"]][["fields"]], `[[`, "", "name")
+      expect_identical(fields, c("marker1", "marker2", "n", "difference", "lower", "upper", "z", "p"),
+                       label = paste(label, "comparison table columns"))
+    }
   }
+})
+
+test_that("The list of options added since a release names options of the form that have a default", {
+  formOptions <- jaspTools::analysisOptions(analysisName)
+  for (version in names(optionsAddedSince)) {
+    expect_true(jaspVersion(version) <= descriptionVersion(), label = paste(version, "is at most DESCRIPTION"))
+    for (name in optionsAddedSince[[version]]) {
+      expect_true(name %in% names(formOptions), label = paste(name, "is an option of the form"))
+      expect_false(is.null(formOptions[[name]]), label = paste(name, "has a default"))
+    }
+  }
+  # A file saved with 0.1.1 or 0.1.0 may lack the Holm option; a newer one may not.
+  expect_true("comparisonTableCorrectionHolm" %in% optionsNewSince("0.1.0"))
+  expect_true("comparisonTableCorrectionHolm" %in% optionsNewSince("0.1.1"))
+  expect_false("comparisonTableCorrectionHolm" %in% optionsNewSince("0.1.2"))
 })

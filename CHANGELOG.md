@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Fixes #1. Under the Youden index, closest to (0, 1), fixed sensitivity and fixed specificity criteria, the cut-off table has a footnote. It says the threshold was chosen from these data, so the statistics are optimistic, and their intervals assume a threshold fixed in advance. The help page explains why and how to avoid it, with sources (Ewald, 2006; Leeflang et al., 2008).
+- Fixes #2. The paired comparison has a new option, **Holm correction**, off by default. It adds a column p<sub>Holm</sub> with the p values adjusted by Holm's method, and a footnote with the number of comparisons. The R name is `comparisonTableCorrectionHolm`.
+- Fixes #3. With the sample prevalence, the cut-off and coordinates tables have a footnote: PPV and NPV apply only if the data are a random sample from the population where the test will be used, not to case-control data. The tooltip and the help page say the same.
+- Fixes #4. Under the bootstrap, the AUC table's footnote now also says that the SE, z and p, and the comparison of AUCs, use the DeLong method and the normal approximation. The tooltips and the help page say the same.
+- Fixes #5. A third AUC interval, **DeLong (logit)**: the DeLong interval on the logit scale, transformed back. Its limits always lie between 0 and 1. At an AUC of 0 or 1 it is not defined, so the interval is left empty with a footnote. The default interval is unchanged. The R value is `aucCiMethod = "delongLogit"`.
+- Fixes #6. A new test file compares the module's DeLong variance, interval and paired test, built on pROC's internal `delongPlacements`, with pROC's public `var()`, `ci.auc()` and `roc.test()`, on data with and without ties. It runs with the other tests, so it fails when pROC's internal function is removed, renamed or returns different values.
+- Files saved with 0.1.1 open with their settings unchanged. The new option is off and the default interval is still DeLong.
 - Threshold digits on Windows and macOS: the number of significant digits chosen for the thresholds now comes from the exact value of each number on every platform. R on Windows does not print the exact value of a number, and R on macOS (Apple silicon) does not always read a number back exactly, so some thresholds could get one digit too few or too many there. On Linux nothing changes, apart from rare numbers that R read back wrongly (55 of 324,065 in a test).
 - The unit tests run on GitHub Actions on every push to `dev` and `main` and on every pull request to them. A second job runs the validation script with pROC 1.19.0.1 and ROCR 1.0-11 and checks that the reference values are unchanged. The README shows the status of both on `dev`.
 

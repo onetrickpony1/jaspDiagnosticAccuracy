@@ -90,6 +90,11 @@ expectValidationError <- function(results, pattern = NULL) {
     testthat::expect_match(as.character(results[["results"]][["errorMessage"]]), pattern)
 }
 
+# Notes of dev/interface.md ("Footnotes and plot text"), written out here so the tests do not read them from the module.
+dataDrivenNote <- "Threshold chosen from these data: the statistics are optimistic, and their intervals assume a threshold fixed in advance."
+samplePrevalenceNote <- "PPV and NPV use the sample prevalence: valid only for a random sample of the target population, not case-control data."
+bootstrapDelongNote <- "The SE, z and p use the DeLong method and the normal approximation, as does the comparison of AUCs."
+
 # Reference rows (dev/validation/reference-values.csv)
 refAuc <- list(
   s100b.higher = c(nPositive = 41, nNegative = 72, auc = 0.731368563685637, se = 0.0516592920700373,
