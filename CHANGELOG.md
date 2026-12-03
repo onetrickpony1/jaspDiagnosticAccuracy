@@ -7,7 +7,7 @@
 - Fixes #3. With the sample prevalence, the cut-off and coordinates tables have a footnote: PPV and NPV apply only if the data are a random sample from the population where the test will be used, not to case-control data. The tooltip and the help page say the same.
 - Fixes #4. Under the bootstrap, the AUC table's footnote now also says that the SE, z and p, and the comparison of AUCs, use the DeLong method and the normal approximation. The tooltips and the help page say the same.
 - Fixes #5. A third AUC interval, **DeLong (logit)**: the DeLong interval on the logit scale, transformed back. Its limits always lie between 0 and 1. At an AUC of 0 or 1 it is not defined, so the interval is left empty with a footnote. The default interval is unchanged. The R value is `aucCiMethod = "delongLogit"`.
-- Fixes #6. A new test file compares the module's DeLong variance, interval and paired test, built on pROC's internal `delongPlacements`, with pROC's public `var()`, `ci.auc()` and `roc.test()`, on data with and without ties. It runs with the other tests, so a change in pROC's internal function makes it fail.
+- Fixes #6. A new test file compares the module's DeLong variance, interval and paired test, built on pROC's internal `delongPlacements`, with pROC's public `var()`, `ci.auc()` and `roc.test()`, on data with and without ties. It runs with the other tests, so it fails when pROC's internal function is removed, renamed or returns different values.
 - Files saved with 0.1.1 open with their settings unchanged. The new option is off and the default interval is still DeLong.
 
 ## 0.1.1 - 2026-11-27
