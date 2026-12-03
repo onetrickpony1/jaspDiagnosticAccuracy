@@ -37,9 +37,9 @@ The input form and the default output, the AUC table (example `rocCurve-aSAH.jas
 </tr>
 </table>
 
-The cut-off table at the Youden index, with confidence intervals, predictive values and likelihood ratios:
+The cut-off table at the Youden index, with confidence intervals, predictive values, likelihood ratios and its notes:
 
-<img src='screenshots/03-cutoff-table-youden.png' alt='Cut-off table for s100b and ndka at the Youden index' width='100%'/>
+<img src='screenshots/03-cutoff-table-youden.png' alt='Cut-off table for s100b and ndka at the Youden index, with its notes on the sample prevalence and the threshold chosen from the data' width='100%'/>
 
 The paired comparison of two AUCs (DeLong's test):
 
