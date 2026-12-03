@@ -285,8 +285,9 @@
 }
 
 # AUC confidence interval ----
-# Returns the CI (3 numbers: lower, median, upper), or NULL when it cannot be computed. Under the bootstrap,
-# bootAucs holds the marker's replicate AUCs (.rocBootstrapState), or an error.
+# Returns the CI (3 numbers: lower, median, upper), or NULL when it cannot be computed. aucCiMethod is "delong",
+# "delongLogit" or "bootstrap". Under the bootstrap, bootAucs holds the marker's replicate AUCs
+# (.rocBootstrapState), or an error.
 .rocAucCi <- function(info, options, bootAucs = NULL) {
   if (options[["aucCiMethod"]] == "bootstrap") {
     # A replicate AUC that is missing would stop quantile(); the table then gives a footnote instead.
@@ -294,7 +295,20 @@
       return(NULL)
     return(.rocBootstrapQuantiles(bootAucs, options[["ciLevel"]]))
   }
+  if (options[["aucCiMethod"]] == "delongLogit")
+    return(.rocDelongLogitCi(info$auc, info$se, options[["ciLevel"]]))
   as.numeric(.rocDelongCi(info$placements, info$nPositive, info$nNegative, options[["ciLevel"]]))
+}
+
+# The DeLong interval on the logit scale (Qin & Hotilovac, 2008): logit(AUC) plus or minus z SE / (AUC (1 - AUC)),
+# transformed back. The SE is the DeLong SE of the AUC table, and SE / (AUC (1 - AUC)) is its delta-method SE on the
+# logit scale. The logit of 0 or 1 is not defined, so at an AUC of 0 or 1 there is no interval (NULL); the AUC
+# table says why. Returns lower, median and upper, like .rocDelongCi.
+.rocDelongLogitCi <- function(auc, se, confLevel) {
+  if (!is.finite(auc) || !is.finite(se) || auc <= 0 || auc >= 1)
+    return(NULL)
+  halfWidth <- stats::qnorm(1 - (1 - confLevel) / 2) * se / (auc * (1 - auc))
+  stats::plogis(stats::qlogis(auc) + c(-halfWidth, 0, halfWidth))
 }
 
 # Progress bar ticks per bootstrapped marker: one per 1% of the replicates.
