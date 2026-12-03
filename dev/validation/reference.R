@@ -495,6 +495,83 @@ for (seedBig in c(11, 12)) {
 }
 suppressWarnings(RNGkind(sample.kind = oldKind))
 
+# ---------------------------------------------------------------- 14. logit interval for the AUC
+# Qin & Hotilovac (2008): the DeLong (Mann-Whitney) interval on the logit scale. With the hand DeLong SE of
+# delong.R: logit(AUC) +/- z SE / (AUC (1 - AUC)), transformed back. Written here with log() and exp(), not with
+# qlogis() and plogis() as in the module. Checked against the same formula with pROC's var() as the variance,
+# and against a numerical derivative of the logit for the delta-method SE. Not defined at an AUC of 0 or 1.
+handLogitCi <- function(auc, se, ciLevel = 0.95) {
+  if (auc <= 0 || auc >= 1) return(c(lower = NA_real_, upper = NA_real_))
+  q <- qnorm(1 - (1 - ciLevel) / 2)
+  l <- log(auc / (1 - auc))
+  seLogit <- se / (auc * (1 - auc))
+  b <- c(l - q * seLogit, l + q * seLogit)
+  c(lower = 1 / (1 + exp(-b[1])), upper = 1 / (1 + exp(-b[2])))
+}
+logitCases <- list(
+  list(id = "aSAH.s100b.higher", x = asah$s100b, case = isPoor, level = 0.95, dir = "<"),
+  list(id = "aSAH.ndka.higher",  x = asah$ndka,  case = isPoor, level = 0.95, dir = "<"),
+  list(id = "aSAH.wfns.higher",  x = asah$wfns,  case = isPoor, level = 0.95, dir = "<"),
+  list(id = "aSAH.s100b.lower",  x = asah$s100b, case = isPoor, level = 0.95, dir = ">"),
+  list(id = "aSAH.wfns.lower",   x = asah$wfns,  case = isPoor, level = 0.95, dir = ">"),
+  list(id = "aSAH.s100b.higher.ci90", x = asah$s100b, case = isPoor, level = 0.90, dir = "<"),
+  # High AUC: controls 1 to 10, cases 8 and 11 to 19. Case 8 is above 7 controls and tied with one, so
+  # AUC = (9 + 7.5 / 10) / 10 = 0.975. The Wald upper limit is
+  # above 1 and cut to 1; the logit interval stays inside (0, 1).
+  list(id = "highAuc", x = c(1:10, 8, 11:19), case = rep(c(FALSE, TRUE), each = 10), level = 0.95, dir = "<")
+)
+for (lc in logitCases) {
+  xs <- if (lc$dir == ">") -lc$x else lc$x
+  h <- dlAuc(xs, lc$case, lc$level)
+  ci <- handLogitCi(h[["auc"]], h[["se"]], lc$level)
+  r <- roc(factor(lc$case, levels = c(FALSE, TRUE)), lc$x, levels = c(FALSE, TRUE), direction = lc$dir, quiet = TRUE)
+  same(h[["auc"]], auc(r), paste(lc$id, "AUC hand vs pROC"))
+  same(ci, handLogitCi(as.numeric(auc(r)), sqrt(var(r)), lc$level), paste(lc$id, "logit CI hand SE vs pROC var()"))
+  # Delta method: the SE on the logit scale is SE times the derivative of logit at the AUC, 1 / (AUC (1 - AUC)).
+  eps <- 1e-6
+  dLogit <- (qlogis(h[["auc"]] + eps) - qlogis(h[["auc"]] - eps)) / (2 * eps)
+  same(dLogit, 1 / (h[["auc"]] * (1 - h[["auc"]])), paste(lc$id, "logit derivative numerical vs 1 / (AUC (1 - AUC))"), tol = 1e-8)
+  # Symmetric on the logit scale around logit(AUC), and inside (0, 1).
+  same(qlogis(ci[["upper"]]) - qlogis(h[["auc"]]), qlogis(h[["auc"]]) - qlogis(ci[["lower"]]), paste(lc$id, "logit CI symmetric on the logit scale"), tol = 1e-10)
+  stopifnot(ci[["lower"]] > 0, ci[["upper"]] < 1, ci[["lower"]] < h[["auc"]], h[["auc"]] < ci[["upper"]])
+  put(paste0(lc$id, ".logit.lower"), ci[["lower"]], "hand DeLong SE, logit by log() and exp()")
+  put(paste0(lc$id, ".logit.upper"), ci[["upper"]], "hand DeLong SE, logit by log() and exp()")
+  if (lc$id == "highAuc") {
+    put("highAuc.auc", h[["auc"]], "hand DeLong = pROC")
+    put("highAuc.se", h[["se"]], "hand DeLong = pROC")
+    ciWald <- as.numeric(ci.auc(r, method = "delong"))
+    stopifnot(h[["upper"]] > 1, ciWald[3] == 1)
+    put("highAuc.delong.upper", ciWald[3], "pROC ci.auc (cut to 1)")
+  }
+}
+# AUC of 1: the SE is 0 and the logit of 1 is not defined, so there is no interval.
+h1 <- dlAuc(1:6, rep(c(FALSE, TRUE), each = 3))
+stopifnot(h1[["auc"]] == 1, h1[["se"]] == 0, all(is.na(handLogitCi(h1[["auc"]], h1[["se"]]))))
+cat("CHECK AUC of 1: hand logit interval is not defined                  agree\n")
+
+# ---------------------------------------------------------------- 15. Holm's adjustment of the comparison p values
+# Holm (1979): sort the k p values, multiply the i-th smallest by k - i + 1, carry the running maximum up, cap at 1.
+# Written out here and checked against stats::p.adjust(method = "holm"). The family is the pairs with a p value.
+handHolm <- function(p) {
+  ok <- !is.na(p); k <- sum(ok)
+  out <- rep(NA_real_, length(p))
+  o <- order(p[ok])
+  adj <- pmin(1, cummax((k - seq_len(k) + 1) * p[ok][o]))
+  out[which(ok)[o]] <- adj
+  out
+}
+pairsUser <- list(c("s100b", "ndka"), c("s100b", "wfns"), c("ndka", "wfns"))
+pRaw <- vapply(pairsUser, function(pr) dlPaired(asah[[pr[1]]], asah[[pr[2]]], isPoor)[["p"]], numeric(1))
+pHolm <- handHolm(pRaw)
+same(pHolm, p.adjust(pRaw, method = "holm"), "aSAH 3 pairs: hand Holm vs p.adjust")
+for (i in seq_along(pairsUser))
+  put(paste0("aSAH.compare.", pairsUser[[i]][1], "-", pairsUser[[i]][2], ".pHolm"), pHolm[i], "hand Holm = p.adjust")
+# With a missing p (a pair without a test), ties among the p values and a cap at 1.
+for (pv in list(c(0.01, NA, 0.04, 0.03), c(0.02, 0.02, 0.5, 0.9), c(0.3, 0.6, 0.9), c(1e-300, 0, 0.2), 0.04)) {
+  same(handHolm(pv)[!is.na(pv)], p.adjust(pv, method = "holm")[!is.na(pv)], paste("Holm hand vs p.adjust:", paste(pv, collapse = " ")))
+}
+same(handHolm(c(0.01, NA, 0.04, 0.03)), c(0.03, NA, 0.06, 0.06), "Holm with a missing p: family of 3")
+
 write.csv(ref, file.path(here, "reference-values.csv"), row.names = FALSE)
 cat("wrote", nrow(ref), "values\n")
 
