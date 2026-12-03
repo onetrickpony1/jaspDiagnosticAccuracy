@@ -549,9 +549,11 @@ test_that("Marker with every value missing: per-marker footnote, the other marke
 test_that("Outcome with one class left after removing missing values stops with an error naming the level", {
   df <- asahData()
   df$outcome[df$outcome == "Poor"] <- NA
-  options <- rocOptions("s100b")
+  # "Good" is the only level left, so it is the positive level here: the form offers only the levels present in
+  # the data (jaspTools sends the options through it since jaspTools#91) and rejects "Poor" before the analysis.
+  options <- rocOptions("s100b", positiveLevel = "Good")
   results <- jaspTools::runAnalysis(analysisName, df, options)
-  expectValidationError(results, "Good")
+  expectValidationError(results, "Levels found: Good.")
 })
 
 test_that("Tied marker values: AUC counts ties as one half and the DeLong SE matches", {
@@ -605,8 +607,15 @@ test_that("Positive level not among the levels present stops with an error", {
   df <- asahData()
   df$outcome3 <- factor(as.character(df$outcome), levels = c("Good", "Poor", "Unknown"))  # "Unknown" unused
   options <- rocOptions("s100b", outcome = "outcome3", positiveLevel = "Unknown")
-  results <- jaspTools::runAnalysis(analysisName, df, options)
-  expectValidationError(results)
+  # The form offers only the levels present in the data and rejects "Unknown" with its own error (jaspTools sends
+  # the options through it since jaspTools#91). A saved file or R can still pass it, and then the analysis stops.
+  results <- tryCatch(jaspTools::runAnalysis(analysisName, df, options), error = function(e) e)
+  if (inherits(results, "error")) {
+    expect_match(conditionMessage(results), "Error when parsing options: positiveLevel: Unknown option Unknown",
+                 fixed = TRUE)
+  } else {
+    expectValidationError(results, "The positive level 'Unknown' is not among the levels")
+  }
 })
 
 test_that("Empty unused outcome level is dropped: the analysis runs with the two levels present", {
@@ -1924,52 +1933,77 @@ rangeOptions <- function(...) {
   options
 }
 
-expectRangeError <- function(options, message) {
-  results <- jaspTools::runAnalysis(analysisName, rangeData(), options)
-  expect_identical(results[["status"]], "validationError", label = paste("status for", message))
-  expect_identical(as.character(results[["results"]][["errorMessage"]]), message)
+# A value outside its range is stopped twice over. The form (min, max and inclusive in inst/qml/RocCurve.qml)
+# rejects it before the analysis runs; jaspTools sends the options through the form since jaspTools#91, and then
+# runAnalysis() stops with the form's error, which names the option. Options from a saved file or from R can
+# still reach the analysis, so .rocCheckOptions() stops it with the module's own message. The module's check is
+# tested directly, so it is covered whether or not the form lets the value through. The run must stop in one of
+# the two ways: with the form's error for this option, or with the module's message.
+expectRangeError <- function(options, message, option) {
+  label <- paste(option, "=", format(options[[option]]))
+  err <- tryCatch(jaspDiagnosticAccuracy:::.rocCheckOptions(options), validationError = function(e) e)
+  expect_true(inherits(err, "validationError"), label = paste(label, "stops the module's check"))
+  expect_identical(conditionMessage(err), message, label = paste(label, "module message"))
+
+  results <- tryCatch(jaspTools::runAnalysis(analysisName, rangeData(), options), error = function(e) e)
+  if (inherits(results, "error")) {
+    expect_match(conditionMessage(results), paste0("Error when parsing options: ", option, ": "), fixed = TRUE,
+                 label = paste(label, "form error"))
+  } else {
+    expect_identical(results[["status"]], "validationError", label = paste(label, "status"))
+    expect_identical(as.character(results[["results"]][["errorMessage"]]), message, label = paste(label, "message"))
+  }
+}
+
+# A value the chosen output does not use is not checked by the module. The form may still reject it, with its
+# own error for this option; otherwise the analysis runs.
+expectNotChecked <- function(options, option) {
+  expect_silent(jaspDiagnosticAccuracy:::.rocCheckOptions(options))
+  results <- tryCatch(jaspTools::runAnalysis(analysisName, rangeData(), options), error = function(e) e)
+  if (inherits(results, "error"))
+    expect_match(conditionMessage(results), paste0("Error when parsing options: ", option, ": "), fixed = TRUE)
+  else
+    expectNoError(results)
 }
 
 test_that("Fixed sensitivity outside (0, 1) stops with a message", {
   msg <- "The value for fixed sensitivity must lie between 0 and 1, not at either end."
   for (v in c(0, 1, 1.2, -1))
-    expectRangeError(rangeOptions(cutoffCriterion = "fixedSensitivity", fixedSensitivityValue = v), msg)
+    expectRangeError(rangeOptions(cutoffCriterion = "fixedSensitivity", fixedSensitivityValue = v), msg, "fixedSensitivityValue")
 })
 
 test_that("Fixed specificity outside (0, 1) stops with a message", {
   msg <- "The value for fixed specificity must lie between 0 and 1, not at either end."
   for (v in c(0, 1, 1.2))
-    expectRangeError(rangeOptions(cutoffCriterion = "fixedSpecificity", fixedSpecificityValue = v), msg)
+    expectRangeError(rangeOptions(cutoffCriterion = "fixedSpecificity", fixedSpecificityValue = v), msg, "fixedSpecificityValue")
 })
 
 test_that("A confidence level of 0, 1 or more stops with a message", {
   msg <- "The confidence level must lie between 0% and 100%, not at either end."
   for (v in c(0, 1, 1.5))
-    expectRangeError(rangeOptions(ciLevel = v), msg)
+    expectRangeError(rangeOptions(ciLevel = v), msg, "ciLevel")
 })
 
 test_that("A threshold that is not a number stops with a message", {
   msg <- "The threshold must be a number."
   for (v in list(NaN, NA_real_))
-    expectRangeError(rangeOptions(cutoffCriterion = "threshold", thresholdValue = v), msg)
+    expectRangeError(rangeOptions(cutoffCriterion = "threshold", thresholdValue = v), msg, "thresholdValue")
 })
 
 test_that("Bootstrap samples that are not a whole number from 100 to 100000 stop with a message", {
   msg <- "The number of bootstrap samples must be a whole number from 100 to 100,000."
   for (v in c(0, -5, 1, 50.5, 99, 100001))
-    expectRangeError(rangeOptions(aucCiMethod = "bootstrap", bootstrapSamples = v, setSeed = TRUE), msg)
-  # Under DeLong the replicates are not used, so they are not checked.
-  results <- jaspTools::runAnalysis(analysisName, rangeData(), rangeOptions(bootstrapSamples = 0))
-  expectNoError(results)
+    expectRangeError(rangeOptions(aucCiMethod = "bootstrap", bootstrapSamples = v, setSeed = TRUE), msg, "bootstrapSamples")
+  # Under DeLong the replicates are not used, so the module does not check them.
+  expectNotChecked(rangeOptions(bootstrapSamples = 0), "bootstrapSamples")
 })
 
 test_that("A custom prevalence outside (0, 1) stops with a message", {
   msg <- "The custom prevalence must lie between 0 and 1, not at either end."
   for (v in c(0, 1, -0.5, 2))
-    expectRangeError(rangeOptions(prevalence = "custom", prevalenceValue = v), msg)
-  # With the sample prevalence the custom value is not used, so it is not checked.
-  results <- jaspTools::runAnalysis(analysisName, rangeData(), rangeOptions(prevalenceValue = 2))
-  expectNoError(results)
+    expectRangeError(rangeOptions(prevalence = "custom", prevalenceValue = v), msg, "prevalenceValue")
+  # With the sample prevalence the custom value is not used, so the module does not check it.
+  expectNotChecked(rangeOptions(prevalenceValue = 2), "prevalenceValue")
 })
 
 test_that("Values inside the ranges run: fixed values near 0 and 1, 100 replicates, an infinite threshold", {
@@ -2030,33 +2064,39 @@ test_that("Encoded column names: every label, footnote, plot label and error sho
   options$thresholdPlot    <- TRUE
   encoded <- jaspTools:::encodeOptionsAndDataset(options, df)
   map <- encoded$encodingMap
-  expect_setequal(map$original, c("out come", "my marker", "k k", "w w"))
-  expect_true(all(grepl("^jaspColumn[0-9]+$", map$encoded)))
+  if (is.null(map)) {
+    # Since jaspTools#91, runAnalysis() encodes the names itself, through the form (JASPColumn_..._Encoded), and
+    # supplies the decoder; encodeOptionsAndDataset() gives the options and the data back unchanged.
+    results <- jaspTools::runAnalysis(analysisName, df, options)
+  } else {
+    expect_setequal(map$original, c("out come", "my marker", "k k", "w w"))
+    expect_true(all(grepl("^jaspColumn[0-9]+$", map$encoded)))
 
-  decode <- function(x) {
-    for (i in order(-nchar(map$encoded)))
-      x <- gsub(map$encoded[i], map$original[i], x, fixed = TRUE)
-    x
+    decode <- function(x) {
+      for (i in order(-nchar(map$encoded)))
+        x <- gsub(map$encoded[i], map$original[i], x, fixed = TRUE)
+      x
+    }
+    # jaspTools may already have its own binding in globalenv: keep it and put it back afterwards.
+    hadDecoder <- exists(".decodeColNamesLax", envir = globalenv(), inherits = FALSE)
+    oldDecoder <- if (hadDecoder) get(".decodeColNamesLax", envir = globalenv(), inherits = FALSE)
+    assign(".decodeColNamesLax", decode, envir = globalenv())
+    on.exit({
+      if (hadDecoder)
+        assign(".decodeColNamesLax", oldDecoder, envir = globalenv())
+      else
+        rm(".decodeColNamesLax", envir = globalenv())
+    }, add = TRUE)
+
+    results <- jaspTools::runAnalysis(analysisName, encoded$dataset, encoded$options, encodedDataset = TRUE)
   }
-  # jaspTools may already have its own binding in globalenv: keep it and put it back afterwards.
-  hadDecoder <- exists(".decodeColNamesLax", envir = globalenv(), inherits = FALSE)
-  oldDecoder <- if (hadDecoder) get(".decodeColNamesLax", envir = globalenv(), inherits = FALSE)
-  assign(".decodeColNamesLax", decode, envir = globalenv())
-  on.exit({
-    if (hadDecoder)
-      assign(".decodeColNamesLax", oldDecoder, envir = globalenv())
-    else
-      rm(".decodeColNamesLax", envir = globalenv())
-  }, add = TRUE)
-
-  results <- jaspTools::runAnalysis(analysisName, encoded$dataset, encoded$options, encodedDataset = TRUE)
   expectNoError(results)
   # Footnotes point at rows by their row names, which are internal keys built from the encoded names and are
   # never shown, so they are left out here.
   shown <- unlist(results[["results"]])
   shown <- shown[!grepl("\\.rows$", names(shown))]
   text <- paste(shown, collapse = " ")
-  expect_false(grepl("jaspColumn", text, fixed = TRUE), label = "no encoded name in tables and footnotes")
+  expect_false(grepl("jaspColumn", text, ignore.case = TRUE), label = "no encoded name in tables and footnotes")
   for (name in c("my marker", "k k", "w w"))
     expect_true(grepl(name, text, fixed = TRUE), label = paste(name, "appears"))
   markers <- unique(vapply(getRows(results, "aucTable"), function(r) as.character(r$marker), ""))
@@ -2065,7 +2105,7 @@ test_that("Encoded column names: every label, footnote, plot label and error sho
   for (plot in c("rocPlot", "thresholdPlot")) {
     p <- plotObject(results, plot)
     labels <- c(levels(p$data$marker), unlist(p$labels))
-    expect_false(any(grepl("jaspColumn", labels, fixed = TRUE)), label = paste(plot, "labels"))
+    expect_false(any(grepl("jaspColumn", labels, ignore.case = TRUE)), label = paste(plot, "labels"))
     expect_true(any(grepl("my marker", labels, fixed = TRUE)), label = paste(plot, "names the marker"))
     expect_false(any(grepl("k k", levels(p$data$marker), fixed = TRUE)), label = paste(plot, "leaves out the marker with no curve"))
   }
