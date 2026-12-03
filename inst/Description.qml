@@ -15,11 +15,31 @@ Description
 	preloadData	: true
 	requiresData: true
 
+	GroupTitle
+	{
+		title:	qsTr("Classical")
+		icon:	"diagnosticAccuracy.svg"
+	}
 	Analysis
 	{
 		title	: qsTr("ROC Curve")
 		menu	: qsTr("ROC Curve")
 		func: "rocCurve"
 		qml: "RocCurve.qml"
+	}
+
+	Separator {}
+
+	GroupTitle
+	{
+		title:	qsTr("Bayesian")
+		icon:	"diagnosticAccuracy.svg"
+	}
+	Analysis
+	{
+		title	: qsTr("Bayesian ROC Curve")
+		menu	: qsTr("ROC Curve")
+		func: "rocCurveBayesian"
+		qml: "RocCurveBayesian.qml"
 	}
 }
