@@ -1374,6 +1374,9 @@ test_that("Coordinates thresholds get enough significant digits per marker to sh
   expect_identical(signif(10.002, 5), 10.002)
 
   options <- rocOptions(c("fine", "coarse", "tiny", "tooClose"), positiveLevel = "p")
+  # The markers are continuous, so scale, as in JASP. Without a type the form pipeline of jaspTools (since
+  # jaspTools#91) guesses one, and it reads tiny and tooClose as ordinal columns with the single label "1".
+  options$tests.types <- list("scale", "scale", "scale", "scale")
   options$coordinatesTable <- TRUE
   results <- jaspTools::runAnalysis(analysisName, df, options)
   expectNoError(results)
@@ -1529,6 +1532,8 @@ test_that("Cut-off table: thresholds that even 15 digits cannot show get a footn
   # lie about 0.5e-15 from their values and need 16 significant digits.
   df <- data.frame(outcome = factor(c("n", "p", "n", "p"), levels = c("n", "p")), close = 1 + (0:3) * 1e-15)
   options <- rocOptions("close", positiveLevel = "p")
+  # Scale, as in JASP: without a type the form pipeline of jaspTools reads it as one ordinal label "1".
+  options$tests.types <- list("scale")
   results <- jaspTools::runAnalysis(analysisName, df, options)
   expectNoError(results)
   el <- getTableElement(results, "cutoffTable")
@@ -1760,6 +1765,9 @@ test_that("An ordinal marker with text labels uses its level order, with a footn
                                                  ordered = TRUE))
   fit <- pROC::roc(out, codes, levels = c("n", "p"), direction = "<", quiet = TRUE)
   options <- rocOptions("grade", positiveLevel = "p")
+  # Ordinal, as in JASP: without a type the form pipeline of jaspTools (since jaspTools#91) reads it as scale,
+  # and the text labels become missing values.
+  options$tests.types <- list("ordinal")
   options$cutoffTable <- FALSE
   results <- jaspTools::runAnalysis(analysisName, df, options)
   expectNoError(results)
@@ -2086,8 +2094,11 @@ test_that("Empty outcome cells count as missing, as in JASP", {
   for (outcome in list(y, factor(y, levels = c("", "neg", "pos")))) {
     df <- data.frame(x = x)
     df$outcome <- outcome
-    # An empty positive level means "not chosen": the second level of those present, pos.
-    options <- rocOptions("x", positiveLevel = "")
+    # No positive level chosen: the form picks the second level of those present, pos, and the module does the
+    # same for an empty value (for options that do not come through the form). An empty value given to the
+    # form picks its first level instead, so the option is left out here.
+    options <- rocOptions("x")
+    options$positiveLevel <- NULL
     results <- jaspTools::runAnalysis(analysisName, df, options)
     expectNoError(results)
     el <- getTableElement(results, "aucTable")
