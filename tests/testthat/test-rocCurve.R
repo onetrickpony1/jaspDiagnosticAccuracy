@@ -885,6 +885,10 @@ test_that("Reruns keep the bootstrap replicates until the data, the replicates o
   dir.create(stateDir)
   jaspBase:::setSaveLocation(stateDir, "jaspResults.json")
   jaspBase:::setWriteSealLocation(stateDir, "seal.txt")
+  # jaspTools (since jaspTools#91) or jaspSyntax may already have its own binding in globalenv, which every later
+  # run needs to save its state: keep it and put it back afterwards.
+  hadStateFile <- exists(".requestStateFileNameNative", envir = globalenv(), inherits = FALSE)
+  oldStateFile <- if (hadStateFile) get(".requestStateFileNameNative", envir = globalenv(), inherits = FALSE)
   assign(".requestStateFileNameNative", function() list(root = stateDir, relativePath = "state.RData"), globalenv())
   draws <- new.env()
   draws$n <- 0
@@ -894,7 +898,10 @@ test_that("Reruns keep the bootstrap replicates until the data, the replicates o
     suppressMessages(untrace(".rocBootstrapAucs", where = asNamespace("jaspDiagnosticAccuracy")))
     jaspBase:::setSaveLocation("", "")
     jaspBase:::setWriteSealLocation("", "")
-    rm(".requestStateFileNameNative", envir = globalenv())
+    if (hadStateFile)
+      assign(".requestStateFileNameNative", oldStateFile, envir = globalenv())
+    else
+      rm(".requestStateFileNameNative", envir = globalenv())
     unlink(stateDir, recursive = TRUE)
   }, add = TRUE)
   oldKind <- RNGkind()[3]
