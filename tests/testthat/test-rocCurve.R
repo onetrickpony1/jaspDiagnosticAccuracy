@@ -596,9 +596,11 @@ test_that("Marker with every value missing: per-marker footnote, the other marke
 test_that("Outcome with one class left after removing missing values stops with an error naming the level", {
   df <- asahData()
   df$outcome[df$outcome == "Poor"] <- NA
-  options <- rocOptions("s100b")
+  # "Good" is the only level left, so it is the positive level here: the form offers only the levels present in
+  # the data (jaspTools sends the options through it since jaspTools#91) and rejects "Poor" before the analysis.
+  options <- rocOptions("s100b", positiveLevel = "Good")
   results <- jaspTools::runAnalysis(analysisName, df, options)
-  expectValidationError(results, "Good")
+  expectValidationError(results, "Levels found: Good.")
 })
 
 test_that("Tied marker values: AUC counts ties as one half and the DeLong SE matches", {
@@ -652,8 +654,23 @@ test_that("Positive level not among the levels present stops with an error", {
   df <- asahData()
   df$outcome3 <- factor(as.character(df$outcome), levels = c("Good", "Poor", "Unknown"))  # "Unknown" unused
   options <- rocOptions("s100b", outcome = "outcome3", positiveLevel = "Unknown")
-  results <- jaspTools::runAnalysis(analysisName, df, options)
-  expectValidationError(results)
+  # The form offers only the levels present in the data and rejects "Unknown" with its own error (jaspTools sends
+  # the options through it since jaspTools#91). A saved file or R can still pass it, and then the analysis stops.
+  results <- tryCatch(jaspTools::runAnalysis(analysisName, df, options), error = function(e) e)
+  if (inherits(results, "error")) {
+    expect_match(conditionMessage(results), "Error when parsing options: positiveLevel: Unknown option Unknown",
+                 fixed = TRUE)
+  } else {
+    expectValidationError(results, "The positive level 'Unknown' is not among the levels")
+  }
+  # The module's own check, called directly, so it is tested whichever way the run above went. decodeColNames
+  # gives the name back unchanged here (no column names are encoded).
+  ensureModuleLoaded()
+  testthat::local_mocked_bindings(decodeColNames = function(x, ...) x, .package = "jaspDiagnosticAccuracy")
+  err <- tryCatch(jaspDiagnosticAccuracy:::.rocPrepareOutcome(df, options), validationError = function(e) e)
+  expect_true(inherits(err, "validationError"))
+  expect_identical(conditionMessage(err),
+                   "The positive level 'Unknown' is not among the levels of the outcome 'outcome3' in the data (Good, Poor). Choose another positive level.")
 })
 
 test_that("Empty unused outcome level is dropped: the analysis runs with the two levels present", {
@@ -932,6 +949,10 @@ test_that("Reruns keep the bootstrap replicates until the data, the replicates o
   dir.create(stateDir)
   jaspBase:::setSaveLocation(stateDir, "jaspResults.json")
   jaspBase:::setWriteSealLocation(stateDir, "seal.txt")
+  # jaspTools (since jaspTools#91) or jaspSyntax may already have its own binding in globalenv, which every later
+  # run needs to save its state: keep it and put it back afterwards.
+  hadStateFile <- exists(".requestStateFileNameNative", envir = globalenv(), inherits = FALSE)
+  oldStateFile <- if (hadStateFile) get(".requestStateFileNameNative", envir = globalenv(), inherits = FALSE)
   assign(".requestStateFileNameNative", function() list(root = stateDir, relativePath = "state.RData"), globalenv())
   draws <- new.env()
   draws$n <- 0
@@ -941,7 +962,10 @@ test_that("Reruns keep the bootstrap replicates until the data, the replicates o
     suppressMessages(untrace(".rocBootstrapAucs", where = asNamespace("jaspDiagnosticAccuracy")))
     jaspBase:::setSaveLocation("", "")
     jaspBase:::setWriteSealLocation("", "")
-    rm(".requestStateFileNameNative", envir = globalenv())
+    if (hadStateFile)
+      assign(".requestStateFileNameNative", oldStateFile, envir = globalenv())
+    else
+      rm(".requestStateFileNameNative", envir = globalenv())
     unlink(stateDir, recursive = TRUE)
   }, add = TRUE)
   oldKind <- RNGkind()[3]
@@ -1096,8 +1120,30 @@ test_that("Paired DeLong: a variance that rounds below zero gives NaN without a 
   Y  <- c(0x1.b68a71e6p-1, 0x1.f16a7862p-1, 0x1.4b7de4fcp-2, 0x1.7764de18p-1)
   X2 <- c(0x1.58103e5800003p-1, 0x1.9a6ccf8p-6, 0x1.9aba3b0000003p-2, 0x1.998d4b8000003p-3)
   Y2 <- c(0x1.b68a71e5ffffdp-1, 0x1.f16a786200004p-1, 0x1.4b7de4fbffffdp-2, 0x1.7764de17fffffp-1)
-  a <- list(nPositive = 4, nNegative = 4, auc = mean(X), placements = list(X = X, Y = Y, theta = mean(X)))
-  b <- list(nPositive = 4, nNegative = 4, auc = mean(X2), placements = list(X = X2, Y = Y2, theta = mean(X2)))
+  # The rounding depends on the platform: sum() adds in long double where R has it, and in double where it does
+  # not (macOS on Apple silicon), where this input gives exactly 0. So the variance is worked out here as the
+  # module does (.rocPairedDelong), and when it is not negative, nearby inputs (the second marker moved by a few
+  # units in the last place) are tried until one gives a negative variance.
+  fit <- function(X, Y) list(nPositive = 4, nNegative = 4, auc = mean(X), placements = list(X = X, Y = Y, theta = mean(X)))
+  variance <- function(a, b) {
+    VR <- a$placements
+    VS <- b$placements
+    SX <- matrix(c(sum((VR$X - VR$theta) * (VR$X - VR$theta)), sum((VS$X - VS$theta) * (VR$X - VR$theta)),
+                   sum((VR$X - VR$theta) * (VS$X - VS$theta)), sum((VS$X - VS$theta) * (VS$X - VS$theta))), 2) / 3
+    SY <- matrix(c(sum((VR$Y - VR$theta) * (VR$Y - VR$theta)), sum((VS$Y - VS$theta) * (VR$Y - VR$theta)),
+                   sum((VR$Y - VR$theta) * (VS$Y - VS$theta)), sum((VS$Y - VS$theta) * (VS$Y - VS$theta))), 2) / 3
+    L <- c(1, -1)
+    (L %*% (SX / 4 + SY / 4) %*% L)[[1]]
+  }
+  a <- fit(X, Y)
+  b <- fit(X2, Y2)
+  tries <- 0
+  while (variance(a, b) >= 0 && tries < 5000) {
+    tries <- tries + 1
+    set.seed(tries)
+    b <- fit(X * (1 + sample(-4:4, 4, TRUE) * 2^-52), Y * (1 + sample(-4:4, 4, TRUE) * 2^-52))
+  }
+  skip_if(variance(a, b) >= 0, "no input near this one gives a negative variance on this platform")
   expect_silent(test <- jaspDiagnosticAccuracy:::.rocPairedDelong(a, b, 0.95))
   expect_true(is.nan(test$lower) && is.nan(test$upper) && is.nan(test$z) && is.nan(test$p))
 })
@@ -1362,34 +1408,33 @@ test_that("A p that underflows to 0 gets a footnote", {
   expect_match(footnoteText(el), "below the smallest positive number R can store", fixed = TRUE)
 })
 
-test_that("Coordinates thresholds get enough significant digits per marker to show them between their values", {
-  # Each finite threshold is a midpoint between two neighbouring observed values. The digits are the fewest
-  # (4 to 15) with which the rounded threshold lies strictly between those two values. Hand reasoning:
-  # fine: values 10.001, 10.003, ..., 10.019, thresholds 10.002, ..., 10.018. With 4 digits 10.002 shows as
-  #   10.00, below 10.001; with 5 it shows as 10.002. So sf:5.
-  # coarse: values 1, ..., 10, thresholds 1.5, ..., 9.5: 4 digits show them exactly. So sf:4.
-  # tiny: values 1 + k * 1e-12, thresholds about 1 + (k + 0.5) * 1e-12. With 13 digits (steps of 1e-12) the
-  #   second threshold, the double 1.00000000000150013..., shows as 1.000000000002, above its upper value, the
-  #   double 1.00000000000199995... (sprintf("%.25f")). With 14 digits (steps of 1e-13) every threshold shows
-  #   as 1.0000000000005, 1.0000000000015 and so on, strictly between its values. So sf:14.
-  # tooClose: values 1 + k * 1e-15: the thresholds need 16 digits, so the cap of 15 applies, with a footnote.
-  fine     <- 10.001 + 0.002 * (0:9)
-  coarse   <- 1:10
-  tiny     <- 1 + (0:9) * 1e-12
-  tooClose <- 1 + (0:9) * 1e-15
-  df <- data.frame(outcome = factor(rep(c("n", "p"), 5), levels = c("n", "p")), fine = fine, coarse = coarse,
-                   tiny = tiny, tooClose = tooClose)
-  expect_identical(signif(10.002, 4), 10)
-  expect_identical(signif(10.002, 5), 10.002)
+# Each finite threshold is a midpoint between two neighbouring observed values. The digits are the fewest (4 to
+# 15) with which the rounded threshold lies strictly between those two values. Hand reasoning:
+# fine: values 10.001, 10.003, ..., 10.019, thresholds 10.002, ..., 10.018. With 4 digits 10.002 shows as
+#   10.00, below 10.001; with 5 it shows as 10.002. So sf:5.
+# coarse: values 1, ..., 10, thresholds 1.5, ..., 9.5: 4 digits show them exactly. So sf:4.
+# tiny: values 1 + k * 1e-12, thresholds about 1 + (k + 0.5) * 1e-12. With 13 digits (steps of 1e-12) the
+#   second threshold, the double 1.00000000000150013..., shows as 1.000000000002, above its upper value, the
+#   double 1.00000000000199995... (sprintf("%.25f")). With 14 digits (steps of 1e-13) every threshold shows
+#   as 1.0000000000005, 1.0000000000015 and so on, strictly between its values. So sf:14.
+# tooClose: values 1 + k * 1e-15: the thresholds need 16 digits, so the cap of 15 applies, with a footnote.
+coordinatesDigitsData <- function() {
+  data.frame(outcome = factor(rep(c("n", "p"), 5), levels = c("n", "p")), fine = 10.001 + 0.002 * (0:9),
+             coarse = 1:10, tiny = 1 + (0:9) * 1e-12, tooClose = 1 + (0:9) * 1e-15)
+}
 
-  options <- rocOptions(c("fine", "coarse", "tiny", "tooClose"), positiveLevel = "p")
+# Runs the coordinates table for the markers and checks the digits of every threshold cell and the footnote.
+checkCoordinatesDigits <- function(expected, footnoted) {
+  options <- rocOptions(names(expected), positiveLevel = "p")
+  # The markers are continuous, so scale, as in JASP. Without a type the form pipeline of jaspTools (since
+  # jaspTools#91) guesses one, and it reads tiny and tooClose as ordinal columns with the single label "1".
+  options$tests.types <- as.list(rep("scale", length(expected)))
   options$coordinatesTable <- TRUE
-  results <- jaspTools::runAnalysis(analysisName, df, options)
+  results <- jaspTools::runAnalysis(analysisName, coordinatesDigitsData(), options)
   expectNoError(results)
   expect_identical(schemaField(results, "coordinatesTable", "threshold")[["type"]], "mixed")
   el <- getTableElement(results, "coordinatesTable")
   rows <- el[["data"]]
-  expected <- c(fine = "sf:5", coarse = "sf:4", tiny = "sf:14", tooClose = "sf:15")
   for (m in names(expected)) {
     mine <- rowsFor(rows, "marker", m)
     # 10 values give 9 midpoints plus -Inf and Inf.
@@ -1400,14 +1445,32 @@ test_that("Coordinates thresholds get enough significant digits per marker to sh
     }
   }
   fn <- footnoteText(el)
-  expect_match(fn, "tooClose: the thresholds are rounded for display", fixed = TRUE)
-  for (m in c("fine", "coarse", "tiny"))
-    expect_false(grepl(paste0(m, ": the thresholds are rounded"), fn, fixed = TRUE), label = paste(m, "no footnote"))
+  for (m in names(expected)) {
+    if (m %in% footnoted)
+      expect_match(fn, paste0(m, ": the thresholds are rounded for display"), fixed = TRUE)
+    else
+      expect_false(grepl(paste0(m, ": the thresholds are rounded"), fn, fixed = TRUE), label = paste(m, "no footnote"))
+  }
+  rows
+}
+
+test_that("Coordinates thresholds get enough significant digits per marker to show them between their values", {
+  expect_identical(signif(10.002, 4), 10)
+  expect_identical(signif(10.002, 5), 10.002)
+  rows <- checkCoordinatesDigits(c(fine = "sf:5", coarse = "sf:4"), footnoted = character(0))
   # The values are unchanged: the fine marker's finite thresholds are the midpoints 10.002, ..., 10.018.
   fineValues <- vapply(rowsFor(rows, "marker", "fine"), function(r) as.character(cellValue(r[["threshold"]])), "")
   finiteFine <- suppressWarnings(as.numeric(fineValues))
   finiteFine <- sort(finiteFine[is.finite(finiteFine)])
   expect_equal(finiteFine, 10.002 + 0.002 * (0:8), tolerance = 1e-12)
+})
+
+test_that("Coordinates thresholds of values 1e-12 and 1e-15 apart: 14 digits, and the cap of 15 with a footnote", {
+  # Skipped while the data bridge of jaspTools' form pipeline turns these values into 1 (bridgeKeepsStep in
+  # helper-rocCurve.R; https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724).
+  skipIfBridgeLosesStep(1e-12)
+  skipIfBridgeLosesStep(1e-15)
+  checkCoordinatesDigits(c(fine = "sf:5", coarse = "sf:4", tiny = "sf:14", tooClose = "sf:15"), footnoted = "tooClose")
 })
 
 test_that("Coordinates thresholds near 1e10 and near timestamps get enough digits", {
@@ -1468,7 +1531,9 @@ test_that("JASP's rounding is mirrored exactly: halfway goes away from zero on t
   expect_equal(shownIntl(0.1 + 0.2, 15), 0.3, tolerance = 1e-15)  # shortest "0.30000000000000004"
   # The shortest decimals "1234.55", "0.30000000000000004", "5e-324" and "1e+300": the first 15 digits, the 16th
   # digit, and whether any digit after the 15th is non-zero.
-  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(c(1234.55, 0.1 + 0.2, 5e-324, 1e300))
+  # 1e300 is written in hex (the double nearest 1e300): R on macOS (Apple silicon), which has no long double,
+  # parses the literal 1e300 as a different double.
+  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(c(1234.55, 0.1 + 0.2, 5e-324, 0x1.7e43c8800759cp+996))
   expect_identical(sd$head, c(123455000000000, 300000000000000, 500000000000000, 100000000000000))
   expect_identical(sd$following, c(0L, 0L, 0L, 0L))
   expect_identical(sd$tail, c(FALSE, TRUE, FALSE, FALSE))
@@ -1534,10 +1599,15 @@ test_that("Cut-off thresholds get the digits that show them between their values
 })
 
 test_that("Cut-off table: thresholds that even 15 digits cannot show get a footnote naming the marker", {
+  # Skipped while the data bridge of jaspTools' form pipeline turns 1 + k * 1e-15 into 1 (bridgeKeepsStep in
+  # helper-rocCurve.R; https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724).
+  skipIfBridgeLosesStep(1e-15)
   # Values 1 + k * 1e-15 for k = 0, ..., 3, controls k = 0, 2 and cases k = 1, 3: the finite Youden thresholds
   # lie about 0.5e-15 from their values and need 16 significant digits.
   df <- data.frame(outcome = factor(c("n", "p", "n", "p"), levels = c("n", "p")), close = 1 + (0:3) * 1e-15)
   options <- rocOptions("close", positiveLevel = "p")
+  # Scale, as in JASP: without a type the form pipeline of jaspTools reads it as one ordinal label "1".
+  options$tests.types <- list("scale")
   results <- jaspTools::runAnalysis(analysisName, df, options)
   expectNoError(results)
   el <- getTableElement(results, "cutoffTable")
@@ -1707,7 +1777,10 @@ test_that("Threshold plot: when the tick labels of pretty() would not fit, fewer
   # with 50 characters of labels plus 2 per label, more than the 48 that fit. With n = 4 it gives 5 breaks,
   # -4e+300 to 4e+300, 31 characters plus 10.
   lim <- c(-3e300, 4e300)
-  expect_equal(length(pretty(lim)), 8L)
+  # Where R has long doubles. Without them (macOS on Apple silicon) pretty() gives the 5 breaks of n = 4 already,
+  # which fit, and the module keeps them: the checks after this one hold on both.
+  if (capabilities("long.double"))
+    expect_equal(length(pretty(lim)), 8L)
   expect_equal(pretty(lim, n = 4), c(-4e300, -2e300, 0, 2e300, 4e300))
   expect_equal(jaspDiagnosticAccuracy:::.rocPrettyBreaks(lim), pretty(lim, n = 4))
   # aSAH ndka (3.01 to 419.19) keeps the default: 0, 100, ..., 500.
@@ -1766,6 +1839,9 @@ test_that("An ordinal marker with text labels uses its level order, with a footn
                                                  ordered = TRUE))
   fit <- pROC::roc(out, codes, levels = c("n", "p"), direction = "<", quiet = TRUE)
   options <- rocOptions("grade", positiveLevel = "p")
+  # Ordinal, as in JASP: without a type the form pipeline of jaspTools (since jaspTools#91) reads it as scale,
+  # and the text labels become missing values.
+  options$tests.types <- list("ordinal")
   options$cutoffTable <- FALSE
   results <- jaspTools::runAnalysis(analysisName, df, options)
   expectNoError(results)
@@ -1900,32 +1976,94 @@ test_that("An AUC of 1 gives no pROC warning from the module", {
   expect_equal(fit$se, 0)
 })
 
-test_that("Exact decimals: the short method gives the fields of the full exact expansion", {
-  # The expected fields come from the full exact digits of each double, printed by sprintf with 800 digits (glibc
-  # prints the exact value): the first 15 digits, the 16th, whether a later digit is non-zero, and the exponent.
-  fromFull <- function(x) {
-    s <- sprintf("%.799e", abs(x))
-    digits <- sub(".", "", sub("e.*", "", s), fixed = TRUE)
-    list(sign = sign(x), exp = as.integer(sub(".*e", "", s)), head = as.numeric(substr(digits, 1, 15)),
-         following = as.integer(substr(digits, 16, 16)), tail = grepl("[1-9]", substring(digits, 16)))
+test_that("Exact decimals: the fields of the full exact expansion, on every platform", {
+  # Fields written out from the exact values (printed with 60 digits by glibc's sprintf, which prints the exact
+  # value of a double): 9999.5 is exact; 1234.55 is 1.234549999999999954525...e+03; 2^-1074 is
+  # 4.940656458412465441765...e-324; 0.1 + 0.2 is 3.000000000000000444089...e-01; 1e300 is
+  # 1.000000000000000052504...e+300; the largest double is 1.797693134862315708145...e+308; 2^-1022 is
+  # 2.225073858507201383090...e-308.
+  # 1e300 in hex, as R on macOS (Apple silicon) parses the literal 1e300 as a different double.
+  x <- c(9999.5, 1234.55, 2^-1074, 0.1 + 0.2, 0x1.7e43c8800759cp+996, .Machine$double.xmax, -2^-1022, 0)
+  expect_identical(jaspDiagnosticAccuracy:::.rocDecimal(x),
+                   list(sign = c(1, 1, 1, 1, 1, 1, -1, 0), exp = c(3L, 3L, -324L, -1L, 300L, 308L, -308L, 0L),
+                        head = c(999950000000000, 123454999999999, 494065645841246, 300000000000000, 100000000000000,
+                                 179769313486231, 222507385850720, 0),
+                        following = c(0L, 9L, 5L, 0L, 0L, 5L, 1L, 0L),
+                        tail = c(FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE)))
+  # m and k with a = m * 2^k: 1 = 2^52 * 2^-52, 0.1 = 7205759403792794 * 2^-56, 2^-1074 = 1 * 2^-1074 (subnormal),
+  # 2^-1022 = 2^52 * 2^-1074, the largest double = (2^53 - 1) * 2^971, 3 = (3 * 2^51) * 2^-51.
+  expect_identical(jaspDiagnosticAccuracy:::.rocBinary(c(1, 0.1, 2^-1074, 2^-1022, .Machine$double.xmax, 3)),
+                   list(m = c(2^52, 7205759403792794, 1, 2^52, 2^53 - 1, 3 * 2^51), k = c(-52, -56, -1074, -1074, 971, -51)))
+  # The midpoints next to 1: 1 + 2^-53 above, and below 1 - 2^-54 (a power of 2, so twice as close), written as
+  # (2 * 2^53 - 1) * 2^-54. 1 - 2^-53 is the midpoint below for a double that is not a power of 2.
+  expect_identical(jaspDiagnosticAccuracy:::.rocExactDigits(c(2^52, 2^53, 2^52), c(-52, -53, -52), c(1, -1, -1), keep = Inf),
+                   list(digits = c("100000000000000011102230246251565404236316680908203125",
+                                   "999999999999999944488848768742172978818416595458984375",
+                                   "99999999999999988897769753748434595763683319091796875"),
+                        exp = c(0L, -1L, -1L), more = c(FALSE, FALSE, FALSE)))
+
+  # Where sprintf prints the exact value (glibc on Linux, and macOS), many more doubles are checked against the
+  # full expansion with 800 digits. R 4.5.2 on Windows does not print it, so there only the values above count.
+  if (identical(sprintf("%.39e", 9999.5), "9.999500000000000000000000000000000000000e+03")) {
+    fromFull <- function(x) {
+      s <- sprintf("%.799e", abs(x))
+      digits <- sub(".", "", sub("e.*", "", s), fixed = TRUE)
+      list(sign = sign(x), exp = as.integer(sub(".*e", "", s)), head = as.numeric(substr(digits, 1, 15)),
+           following = as.integer(substr(digits, 16, 16)), tail = grepl("[1-9]", substring(digits, 16)))
+    }
+    set.seed(3)
+    x <- c(0, 5e-324, -5e-324, 2^-1022, .Machine$double.xmax, 1e300, -1e-300, 0.1, 0.1 + 0.2, 1234.55, 2.675, 0.125,
+           2000.5, 9999.5, 1e15 + 0.5, 1e40, 2^-57, 2^-60, 2^140, (1:50) + 0.5, rnorm(200),
+           rnorm(200) * 10^runif(200, -300, 300), 2^runif(100, -1074, 1023), 2^seq(-1074, 1023, by = 7))
+    expect_identical(jaspDiagnosticAccuracy:::.rocDecimal(x), fromFull(x))
   }
-  set.seed(3)
-  x <- c(0, 5e-324, -5e-324, 2^-1022, .Machine$double.xmax, 1e300, -1e-300, 0.1, 0.1 + 0.2, 1234.55, 2.675, 0.125,
-         2000.5, 9999.5, 1e15 + 0.5, 1e40, 2^-57, 2^-60, 2^140, (1:50) + 0.5, rnorm(200),
-         rnorm(200) * 10^runif(200, -300, 300), 2^runif(100, -1074, 1023))
-  expect_identical(jaspDiagnosticAccuracy:::.rocDecimal(x), fromFull(x))
-  # At most 40 significant digits, by hand from the exact expansions: 1234.5 has 5; 0.1 has 55; 2^-30 =
-  # 9.31322574615478515625e-10 has 21; 2^-57 = 6.938893903907228377647697925567626953125e-18 has 40; 2^-60 has
-  # 42; the double 1e39 is a whole number below 1e40; the double 1e40 is above 10^40, so 41 digits; 2^140 has 43.
-  expect_identical(jaspDiagnosticAccuracy:::.rocAtMost40Digits(c(1234.5, 0.1, 2^-30, 2^-57, 2^-60, 1e39, 1e40, 2^140),
-                                                               c(3, -1, -10, -18, -19, 39, 40, 42)),
-                   c(TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE))
-  # The shortest decimal of a subnormal double: 5e-324 is "5e-324", and 3 * 2^-1074 (1.48e-323) is "1.5e-323".
-  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(c(5e-324, 3 * 2^-1074))
-  expect_identical(as.numeric("1.5e-323"), 3 * 2^-1074)
-  expect_identical(as.numeric("1e-323"), 2 * 2^-1074)
-  expect_identical(sd$head, c(5e14, 1.5e14))
-  expect_identical(sd$exp, c(-324L, -323L))
+})
+
+test_that("Exact and shortest decimals equal a reference table made with Python's decimal module, on every platform", {
+  # tests/testthat/exactDecimals.csv, written by dev/validation/exact-decimals.py: 1,394 doubles (random bit
+  # patterns, subnormals, powers of 2 and their neighbours, values near powers of 10, short decimals and ties),
+  # stored as hex so that every platform reads the same doubles. The exact fields come from decimal.Decimal(x),
+  # the shortest from repr(x).
+  ref <- utils::read.csv(testthat::test_path("exactDecimals.csv"), colClasses = c(hex = "character"))
+  x <- as.numeric(ref$hex)
+  expect_false(anyNA(x))
+  expect_identical(sprintf("%a", x[2]), "0x1.387cp+13")  # the hex reads back: 9999.5
+  dec <- jaspDiagnosticAccuracy:::.rocDecimal(x)
+  expect_identical(dec$sign, as.numeric(ref$sign))
+  expect_identical(dec$exp, ref$exactExp)
+  expect_identical(dec$head, as.numeric(ref$exactHead))
+  expect_identical(dec$following, ref$exactFollowing)
+  expect_identical(dec$tail, ref$exactTail)
+  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(x)
+  expect_identical(sd$sign, as.numeric(ref$sign))
+  expect_identical(sd$exp, ref$shortestExp)
+  expect_identical(sd$head, as.numeric(ref$shortestHead))
+  expect_identical(sd$following, ref$shortestFollowing)
+  expect_identical(sd$tail, ref$shortestTail)
+})
+
+test_that("Shortest decimals: the digits JavaScript and ICU give, without reading decimals back with as.numeric", {
+  # Expected digits from JavaScript's String(x) (the same as Python's repr, both the shortest decimal that reads
+  # back, the closest one when several are as short):
+  # - 0.1678137214472291 has 16 digits, although R's as.numeric("0.1678137214472291") is not this double;
+  # - 1.0494900450045619 needs 17, although R's as.numeric("1.049490045004562") gives this double;
+  # - 2^-1017 is 7.120236347223045e-307: the nearest 16-digit decimal, 7.120236347223044e-307, lies below the
+  #   midpoint to the double below (a power of 2, so that one is only a quarter of a unit away), and the next one
+  #   up reads back;
+  # - 1e300 is "1e+300" (R 4.5.2 on macOS on Apple silicon reads "1.00000000000000e+300" as another double);
+  # Doubles with 17 digits or a large exponent are written in hex: R on macOS (Apple silicon), which has no long
+  # double, parses such literals as other doubles (1.0494900450045619 as 1.0494900450045621).
+  # - the subnormal 5e-324 is "5e-324", and 3 * 2^-1074 is "1.5e-323".
+  x <- c(0.1678137214472291, 0x1.0cab612cc5ac6p+0, 2^-1017, 0x1.7e43c8800759cp+996, 5e-324, 3 * 2^-1074, -1234.55,
+         0.1 + 0.2)
+  if (capabilities("long.double"))  # where R parses the literals exactly
+    expect_identical(x[c(2, 4)], c(1.0494900450045619, 1e300))
+  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(x)
+  expect_identical(sd$exp, c(-1L, 0L, -307L, 300L, -324L, -323L, 3L, -1L))
+  expect_identical(sd$head, c(167813721447229, 104949004500456, 712023634722304, 1e14, 5e14, 1.5e14, 1.23455e14, 3e14))
+  expect_identical(sd$following, c(1L, 1L, 5L, 0L, 0L, 0L, 0L, 0L))
+  expect_identical(sd$tail, c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE))
+  expect_identical(sd$sign, c(1, 1, 1, 1, 1, 1, -1, 1))
 })
 
 test_that("Threshold digits follow JASP's own choice of rounding: Intl.NumberFormat below 10^d and 1e6, else toExponential", {
@@ -1964,52 +2102,77 @@ rangeOptions <- function(...) {
   options
 }
 
-expectRangeError <- function(options, message) {
-  results <- jaspTools::runAnalysis(analysisName, rangeData(), options)
-  expect_identical(results[["status"]], "validationError", label = paste("status for", message))
-  expect_identical(as.character(results[["results"]][["errorMessage"]]), message)
+# A value outside its range is stopped twice over. The form (min, max and inclusive in inst/qml/RocCurve.qml)
+# rejects it before the analysis runs; jaspTools sends the options through the form since jaspTools#91, and then
+# runAnalysis() stops with the form's error, which names the option. Options from a saved file or from R can
+# still reach the analysis, so .rocCheckOptions() stops it with the module's own message. The module's check is
+# tested directly, so it is covered whether or not the form lets the value through. The run must stop in one of
+# the two ways: with the form's error for this option, or with the module's message.
+expectRangeError <- function(options, message, option) {
+  label <- paste(option, "=", format(options[[option]]))
+  err <- tryCatch(jaspDiagnosticAccuracy:::.rocCheckOptions(options), validationError = function(e) e)
+  expect_true(inherits(err, "validationError"), label = paste(label, "stops the module's check"))
+  expect_identical(conditionMessage(err), message, label = paste(label, "module message"))
+
+  results <- tryCatch(jaspTools::runAnalysis(analysisName, rangeData(), options), error = function(e) e)
+  if (inherits(results, "error")) {
+    expect_match(conditionMessage(results), paste0("Error when parsing options: ", option, ": "), fixed = TRUE,
+                 label = paste(label, "form error"))
+  } else {
+    expect_identical(results[["status"]], "validationError", label = paste(label, "status"))
+    expect_identical(as.character(results[["results"]][["errorMessage"]]), message, label = paste(label, "message"))
+  }
+}
+
+# A value the chosen output does not use is not checked by the module. The form may still reject it, with its
+# own error for this option; otherwise the analysis runs.
+expectNotChecked <- function(options, option) {
+  expect_silent(jaspDiagnosticAccuracy:::.rocCheckOptions(options))
+  results <- tryCatch(jaspTools::runAnalysis(analysisName, rangeData(), options), error = function(e) e)
+  if (inherits(results, "error"))
+    expect_match(conditionMessage(results), paste0("Error when parsing options: ", option, ": "), fixed = TRUE)
+  else
+    expectNoError(results)
 }
 
 test_that("Fixed sensitivity outside (0, 1) stops with a message", {
   msg <- "The value for fixed sensitivity must lie between 0 and 1, not at either end."
   for (v in c(0, 1, 1.2, -1))
-    expectRangeError(rangeOptions(cutoffCriterion = "fixedSensitivity", fixedSensitivityValue = v), msg)
+    expectRangeError(rangeOptions(cutoffCriterion = "fixedSensitivity", fixedSensitivityValue = v), msg, "fixedSensitivityValue")
 })
 
 test_that("Fixed specificity outside (0, 1) stops with a message", {
   msg <- "The value for fixed specificity must lie between 0 and 1, not at either end."
   for (v in c(0, 1, 1.2))
-    expectRangeError(rangeOptions(cutoffCriterion = "fixedSpecificity", fixedSpecificityValue = v), msg)
+    expectRangeError(rangeOptions(cutoffCriterion = "fixedSpecificity", fixedSpecificityValue = v), msg, "fixedSpecificityValue")
 })
 
 test_that("A confidence level of 0, 1 or more stops with a message", {
   msg <- "The confidence level must lie between 0% and 100%, not at either end."
   for (v in c(0, 1, 1.5))
-    expectRangeError(rangeOptions(ciLevel = v), msg)
+    expectRangeError(rangeOptions(ciLevel = v), msg, "ciLevel")
 })
 
 test_that("A threshold that is not a number stops with a message", {
   msg <- "The threshold must be a number."
   for (v in list(NaN, NA_real_))
-    expectRangeError(rangeOptions(cutoffCriterion = "threshold", thresholdValue = v), msg)
+    expectRangeError(rangeOptions(cutoffCriterion = "threshold", thresholdValue = v), msg, "thresholdValue")
 })
 
 test_that("Bootstrap samples that are not a whole number from 100 to 100000 stop with a message", {
   msg <- "The number of bootstrap samples must be a whole number from 100 to 100,000."
   for (v in c(0, -5, 1, 50.5, 99, 100001))
-    expectRangeError(rangeOptions(aucCiMethod = "bootstrap", bootstrapSamples = v, setSeed = TRUE), msg)
-  # Under DeLong the replicates are not used, so they are not checked.
-  results <- jaspTools::runAnalysis(analysisName, rangeData(), rangeOptions(bootstrapSamples = 0))
-  expectNoError(results)
+    expectRangeError(rangeOptions(aucCiMethod = "bootstrap", bootstrapSamples = v, setSeed = TRUE), msg, "bootstrapSamples")
+  # Under DeLong the replicates are not used, so the module does not check them.
+  expectNotChecked(rangeOptions(bootstrapSamples = 0), "bootstrapSamples")
 })
 
 test_that("A custom prevalence outside (0, 1) stops with a message", {
   msg <- "The custom prevalence must lie between 0 and 1, not at either end."
   for (v in c(0, 1, -0.5, 2))
-    expectRangeError(rangeOptions(prevalence = "custom", prevalenceValue = v), msg)
-  # With the sample prevalence the custom value is not used, so it is not checked.
-  results <- jaspTools::runAnalysis(analysisName, rangeData(), rangeOptions(prevalenceValue = 2))
-  expectNoError(results)
+    expectRangeError(rangeOptions(prevalence = "custom", prevalenceValue = v), msg, "prevalenceValue")
+  # With the sample prevalence the custom value is not used, so the module does not check it.
+  expectNotChecked(rangeOptions(prevalenceValue = 2), "prevalenceValue")
 })
 
 test_that("Values inside the ranges run: fixed values near 0 and 1, 100 replicates, an infinite threshold", {
@@ -2034,8 +2197,11 @@ test_that("Empty outcome cells count as missing, as in JASP", {
   for (outcome in list(y, factor(y, levels = c("", "neg", "pos")))) {
     df <- data.frame(x = x)
     df$outcome <- outcome
-    # An empty positive level means "not chosen": the second level of those present, pos.
-    options <- rocOptions("x", positiveLevel = "")
+    # No positive level chosen: the form picks the second level of those present, pos, and the module does the
+    # same for an empty value (for options that do not come through the form). An empty value given to the
+    # form picks its first level instead, so the option is left out here.
+    options <- rocOptions("x")
+    options$positiveLevel <- NULL
     results <- jaspTools::runAnalysis(analysisName, df, options)
     expectNoError(results)
     el <- getTableElement(results, "aucTable")
@@ -2043,6 +2209,18 @@ test_that("Empty outcome cells count as missing, as in JASP", {
                 c(nPositive = 3, nNegative = 3, auc = expectedAuc, se = expectedSe), tolerance = 1e-12)
     expect_match(footnoteText(el), "x: 2 rows with a missing value were left out.", fixed = TRUE)
     expect_match(footnoteText(el), "Positive level: pos.", fixed = TRUE)
+  }
+
+  # An empty positive level (from a saved file or R, not through the form) also means "not chosen": the module
+  # takes the second level present, pos, for both kinds of outcome column.
+  ensureModuleLoaded()
+  for (outcome in list(y, factor(y, levels = c("", "neg", "pos")))) {
+    df <- data.frame(x = x)
+    df$outcome <- outcome
+    prepared <- jaspDiagnosticAccuracy:::.rocPrepareOutcome(df, list(outcome = "outcome", positiveLevel = ""))
+    expect_identical(prepared$positive, "pos")
+    expect_identical(prepared$negative, "neg")
+    expect_identical(sum(is.na(prepared$y)), 2L)
   }
 
   # Only one level left after the empty cells: the outcome error, not a message from pROC.
@@ -2054,10 +2232,15 @@ test_that("Empty outcome cells count as missing, as in JASP", {
 })
 
 test_that("Encoded column names: every label, footnote, plot label and error shows the decoded name", {
-  # JASP gives the analysis encoded column names (jaspColumn1, ...) and decodes them through
-  # .decodeColNamesLax, which jaspBase::decodeColNames finds by name. jaspTools encodes the names
-  # (encodeOptionsAndDataset) but provides no decoder, so this test supplies one that replaces each encoded name
-  # anywhere in a string, as JASP's does. Any text built without decodeColNames would keep "jaspColumn".
+  # JASP gives the analysis encoded column names and decodes them through .decodeColNamesLax, which
+  # jaspBase::decodeColNames finds by name. Two ways to run this, depending on the jaspTools version:
+  # - since jaspTools#91, runAnalysis() encodes the names itself through the form (JASPColumn_..._Encoded) and
+  #   supplies the decoder; encodeOptionsAndDataset() gives the options and data back unchanged;
+  # - before it, encodeOptionsAndDataset() encodes the names (jaspColumn1, ...) but jaspTools provides no
+  #   decoder, so this test supplies one that replaces each encoded name anywhere in a string, as JASP's does.
+  # Either way, any text built without decodeColNames would keep an encoded name ("jaspcolumn", any case). With a
+  # jaspBase before 0.20.6 (as in renv.lock), jaspTools#91 also decodes the results text afterwards
+  # (collectRunResults), so there only the plot labels, which it does not decode, catch a missing decodeColNames.
   df <- data.frame(`out come` = factor(c(rep("pos", 6), rep("neg", 6)), levels = c("neg", "pos")),
                    `my marker` = c(1, 2, 3, 9, 9, 9, 1, 1, 1, 1, 1, 1), `k k` = rep(3, 12), `w w` = c(Inf, NA, 1:10),
                    check.names = FALSE)
@@ -2070,33 +2253,39 @@ test_that("Encoded column names: every label, footnote, plot label and error sho
   options$thresholdPlot    <- TRUE
   encoded <- jaspTools:::encodeOptionsAndDataset(options, df)
   map <- encoded$encodingMap
-  expect_setequal(map$original, c("out come", "my marker", "k k", "w w"))
-  expect_true(all(grepl("^jaspColumn[0-9]+$", map$encoded)))
+  if (is.null(map)) {
+    # Since jaspTools#91, runAnalysis() encodes the names itself, through the form (JASPColumn_..._Encoded), and
+    # supplies the decoder; encodeOptionsAndDataset() gives the options and the data back unchanged.
+    results <- jaspTools::runAnalysis(analysisName, df, options)
+  } else {
+    expect_setequal(map$original, c("out come", "my marker", "k k", "w w"))
+    expect_true(all(grepl("^jaspColumn[0-9]+$", map$encoded)))
 
-  decode <- function(x) {
-    for (i in order(-nchar(map$encoded)))
-      x <- gsub(map$encoded[i], map$original[i], x, fixed = TRUE)
-    x
+    decode <- function(x) {
+      for (i in order(-nchar(map$encoded)))
+        x <- gsub(map$encoded[i], map$original[i], x, fixed = TRUE)
+      x
+    }
+    # jaspTools may already have its own binding in globalenv: keep it and put it back afterwards.
+    hadDecoder <- exists(".decodeColNamesLax", envir = globalenv(), inherits = FALSE)
+    oldDecoder <- if (hadDecoder) get(".decodeColNamesLax", envir = globalenv(), inherits = FALSE)
+    assign(".decodeColNamesLax", decode, envir = globalenv())
+    on.exit({
+      if (hadDecoder)
+        assign(".decodeColNamesLax", oldDecoder, envir = globalenv())
+      else
+        rm(".decodeColNamesLax", envir = globalenv())
+    }, add = TRUE)
+
+    results <- jaspTools::runAnalysis(analysisName, encoded$dataset, encoded$options, encodedDataset = TRUE)
   }
-  # jaspTools may already have its own binding in globalenv: keep it and put it back afterwards.
-  hadDecoder <- exists(".decodeColNamesLax", envir = globalenv(), inherits = FALSE)
-  oldDecoder <- if (hadDecoder) get(".decodeColNamesLax", envir = globalenv(), inherits = FALSE)
-  assign(".decodeColNamesLax", decode, envir = globalenv())
-  on.exit({
-    if (hadDecoder)
-      assign(".decodeColNamesLax", oldDecoder, envir = globalenv())
-    else
-      rm(".decodeColNamesLax", envir = globalenv())
-  }, add = TRUE)
-
-  results <- jaspTools::runAnalysis(analysisName, encoded$dataset, encoded$options, encodedDataset = TRUE)
   expectNoError(results)
   # Footnotes point at rows by their row names, which are internal keys built from the encoded names and are
   # never shown, so they are left out here.
   shown <- unlist(results[["results"]])
   shown <- shown[!grepl("\\.rows$", names(shown))]
   text <- paste(shown, collapse = " ")
-  expect_false(grepl("jaspColumn", text, fixed = TRUE), label = "no encoded name in tables and footnotes")
+  expect_false(grepl("jaspColumn", text, ignore.case = TRUE), label = "no encoded name in tables and footnotes")
   for (name in c("my marker", "k k", "w w"))
     expect_true(grepl(name, text, fixed = TRUE), label = paste(name, "appears"))
   markers <- unique(vapply(getRows(results, "aucTable"), function(r) as.character(r$marker), ""))
@@ -2105,7 +2294,7 @@ test_that("Encoded column names: every label, footnote, plot label and error sho
   for (plot in c("rocPlot", "thresholdPlot")) {
     p <- plotObject(results, plot)
     labels <- c(levels(p$data$marker), unlist(p$labels))
-    expect_false(any(grepl("jaspColumn", labels, fixed = TRUE)), label = paste(plot, "labels"))
+    expect_false(any(grepl("jaspColumn", labels, ignore.case = TRUE)), label = paste(plot, "labels"))
     expect_true(any(grepl("my marker", labels, fixed = TRUE)), label = paste(plot, "names the marker"))
     expect_false(any(grepl("k k", levels(p$data$marker), fixed = TRUE)), label = paste(plot, "leaves out the marker with no curve"))
   }

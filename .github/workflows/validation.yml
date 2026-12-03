@@ -1,0 +1,52 @@
+# Runs the classical validation (dev/validation/reference.R) with the pinned pROC and ROCR, then
+# checks that the reference values and the test data sets it rewrites are unchanged.
+on:
+  push:
+    branches: [dev, main]
+    paths: ['dev/validation/**', 'tests/testthat/*.csv', '.github/workflows/validation.yml']
+  pull_request:
+    branches: [dev, main]
+    paths: ['dev/validation/**', 'tests/testthat/*.csv', '.github/workflows/validation.yml']
+  workflow_dispatch:
+
+name: validation
+
+permissions:
+  contents: read
+
+jobs:
+  validation:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.5.2'
+          use-public-rspm: true
+
+      # --no-init-file skips the project's .Rprofile, which would start renv
+      - name: Install pROC 1.19.0.1 and ROCR 1.0-11
+        run: |
+          Rscript --no-init-file -e 'install.packages("remotes", repos = "https://cloud.r-project.org")'
+          Rscript --no-init-file -e 'remotes::install_version("ROCR", version = "1.0-11", repos = "https://cloud.r-project.org", upgrade = "never")'
+          Rscript --no-init-file -e 'remotes::install_version("pROC", version = "1.19.0.1", repos = "https://cloud.r-project.org", upgrade = "never")'
+          Rscript --no-init-file -e 'stopifnot(packageVersion("pROC") == "1.19.0.1", packageVersion("ROCR") == "1.0-11")'
+
+      - name: Run the validation
+        run: Rscript --no-init-file dev/validation/reference.R > validation.log
+
+      - name: Check the rewritten files are unchanged
+        run: |
+          tail -n 3 validation.log
+          echo "Checks: $(grep -c '^CHECK' validation.log)"
+          git diff --stat --exit-code -- dev/validation/reference-values.csv tests/testthat/
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: validation-log
+          path: validation.log
+          if-no-files-found: ignore

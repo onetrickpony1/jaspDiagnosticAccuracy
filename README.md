@@ -1,5 +1,8 @@
 <div align="right">
 
+[![Unit Tests](https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/workflows/unittests.yml/badge.svg?branch=dev)](https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/workflows/unittests.yml)
+[![Validation](https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/workflows/validation.yml/badge.svg?branch=dev)](https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/workflows/validation.yml)
+<br>
 <b>Maintainer:</b> <a href="https://github.com/onetrickpony1/">onetrickpony1</a>
 
 </div>

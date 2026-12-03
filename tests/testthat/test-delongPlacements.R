@@ -22,6 +22,7 @@ delongData <- function() {
 }
 
 moduleFit <- function(x, y, direction) {
+  ensureModuleLoaded()
   jaspDiagnosticAccuracy:::.rocFitMarker(x, y, "pos", "neg", direction, "marker")
 }
 

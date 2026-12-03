@@ -120,11 +120,24 @@ optionsNewSince <- function(version) {
 
 descriptionVersion <- function() package_version(read.dcf(descriptionFile(), fields = "Version")[1, 1])
 
+# The names of all options of the form. Since jaspTools#91, analysisOptions() reads them from the QML form but
+# leaves out the options whose default is an empty list, such as the variables list `tests` (jaspTools
+# R/options.R, dropEmptyListOptions). Those come from jaspSyntax, which parses the same form, when it is there.
+formOptionNames <- function() {
+  known <- names(jaspTools::analysisOptions(analysisName))
+  if (requireNamespace("jaspSyntax", quietly = TRUE)) {
+    qml <- testthat::test_path("..", "..", "inst", "qml", "RocCurve.qml")
+    parsed <- jaspSyntax::parseQmlOptions(qml, includeMeta = FALSE, includeTypeOptions = FALSE, isolated = FALSE)
+    known <- union(known, names(parsed))
+  }
+  known
+}
+
 test_that("Upgrades.qml has well-formed entries, for rocCurve, up to the version in DESCRIPTION", {
   skip_if_not(file.exists(upgradesFile()) && file.exists(descriptionFile()))
   upgrades <- readUpgrades()
   expect_true(length(upgrades) > 0)
-  formOptions <- names(jaspTools::analysisOptions(analysisName))
+  formOptions <- formOptionNames()
 
   for (u in upgrades) {
     label <- paste0("Upgrade ", u$fromVersion, " to ", u$toVersion)
@@ -197,13 +210,15 @@ test_that("Every saved example file, upgraded as Upgrades.qml says, has only the
     if (label == "upgrade-0.1.0-aSAH.jasp")
       expect_true(all(c("bootstrapReplicates", "compareMarkers") %in% names(options)), label = paste(label, "old names saved"))
     options <- applyChain(options, chain)
-    unknown <- setdiff(names(options), names(formOptions))
+    unknown <- setdiff(names(options), formOptionNames())
     expect_identical(unknown, character(0), label = paste(label, "saved options the form does not know"))
 
     # Every option of the form is in the file, except options added since the file's version, which must have a
     # default in the form (optionsAddedSince). A renamed option that no ChangeRename covers fails here (its new
     # name is missing) and above (its old name is unknown).
-    missing <- setdiff(names(formOptions), names(options))
+    # formOptionNames(), not names(formOptions): analysisOptions() leaves out options whose default is an empty
+    # list, such as `tests`, so a file without them would pass unnoticed.
+    missing <- setdiff(formOptionNames(), names(options))
     allowed <- optionsNewSince(savedVersion)
     expect_identical(setdiff(missing, allowed), character(0),
                      label = paste(label, "options of the form missing from the file that are not new since its version"))

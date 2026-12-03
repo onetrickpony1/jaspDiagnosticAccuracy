@@ -9,6 +9,8 @@
 - Fixes #5. A third AUC interval, **DeLong (logit)**: the DeLong interval on the logit scale, transformed back. Its limits always lie between 0 and 1. At an AUC of 0 or 1 it is not defined, so the interval is left empty with a footnote. The default interval is unchanged. The R value is `aucCiMethod = "delongLogit"`.
 - Fixes #6. A new test file compares the module's DeLong variance, interval and paired test, built on pROC's internal `delongPlacements`, with pROC's public `var()`, `ci.auc()` and `roc.test()`, on data with and without ties. It runs with the other tests, so it fails when pROC's internal function is removed, renamed or returns different values.
 - Files saved with 0.1.1 open with their settings unchanged. The new option is off and the default interval is still DeLong.
+- Threshold digits on Windows and macOS: the number of significant digits chosen for the thresholds now comes from the exact value of each number on every platform. R on Windows does not print the exact value of a number, and R on macOS (Apple silicon) does not always read a number back exactly, so some thresholds could get one digit too few or too many there. On Linux nothing changes, apart from rare numbers that R read back wrongly.
+- The unit tests run on GitHub Actions on every push to `dev` and `main` and on every pull request to them. A second job runs the validation script with pROC 1.19.0.1 and ROCR 1.0-11 and checks that the reference values are unchanged. The README shows the status of both on `dev`.
 
 ## 0.1.1 - 2026-11-27
 
