@@ -1462,7 +1462,9 @@ test_that("JASP's rounding is mirrored exactly: halfway goes away from zero on t
   expect_equal(shownIntl(0.1 + 0.2, 15), 0.3, tolerance = 1e-15)  # shortest "0.30000000000000004"
   # The shortest decimals "1234.55", "0.30000000000000004", "5e-324" and "1e+300": the first 15 digits, the 16th
   # digit, and whether any digit after the 15th is non-zero.
-  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(c(1234.55, 0.1 + 0.2, 5e-324, 1e300))
+  # 1e300 is written in hex (the double nearest 1e300): R on macOS (Apple silicon), which has no long double,
+  # parses the literal 1e300 as a different double.
+  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(c(1234.55, 0.1 + 0.2, 5e-324, 0x1.7e43c8800759cp+996))
   expect_identical(sd$head, c(123455000000000, 300000000000000, 500000000000000, 100000000000000))
   expect_identical(sd$following, c(0L, 0L, 0L, 0L))
   expect_identical(sd$tail, c(FALSE, TRUE, FALSE, FALSE))
@@ -1908,7 +1910,8 @@ test_that("Exact decimals: the fields of the full exact expansion, on every plat
   # 4.940656458412465441765...e-324; 0.1 + 0.2 is 3.000000000000000444089...e-01; 1e300 is
   # 1.000000000000000052504...e+300; the largest double is 1.797693134862315708145...e+308; 2^-1022 is
   # 2.225073858507201383090...e-308.
-  x <- c(9999.5, 1234.55, 2^-1074, 0.1 + 0.2, 1e300, .Machine$double.xmax, -2^-1022, 0)
+  # 1e300 in hex, as R on macOS (Apple silicon) parses the literal 1e300 as a different double.
+  x <- c(9999.5, 1234.55, 2^-1074, 0.1 + 0.2, 0x1.7e43c8800759cp+996, .Machine$double.xmax, -2^-1022, 0)
   expect_identical(jaspDiagnosticAccuracy:::.rocDecimal(x),
                    list(sign = c(1, 1, 1, 1, 1, 1, -1, 0), exp = c(3L, 3L, -324L, -1L, 300L, 308L, -308L, 0L),
                         head = c(999950000000000, 123454999999999, 494065645841246, 300000000000000, 100000000000000,
@@ -1953,8 +1956,13 @@ test_that("Shortest decimals: the digits JavaScript and ICU give, without readin
   #   midpoint to the double below (a power of 2, so that one is only a quarter of a unit away), and the next one
   #   up reads back;
   # - 1e300 is "1e+300" (R 4.5.2 on macOS on Apple silicon reads "1.00000000000000e+300" as another double);
+  # Doubles with 17 digits or a large exponent are written in hex: R on macOS (Apple silicon), which has no long
+  # double, parses such literals as other doubles (1.0494900450045619 as 1.0494900450045621).
   # - the subnormal 5e-324 is "5e-324", and 3 * 2^-1074 is "1.5e-323".
-  x <- c(0.1678137214472291, 1.0494900450045619, 2^-1017, 1e300, 5e-324, 3 * 2^-1074, -1234.55, 0.1 + 0.2)
+  x <- c(0.1678137214472291, 0x1.0cab612cc5ac6p+0, 2^-1017, 0x1.7e43c8800759cp+996, 5e-324, 3 * 2^-1074, -1234.55,
+         0.1 + 0.2)
+  if (capabilities("long.double"))  # where R parses the literals exactly
+    expect_identical(x[c(2, 4)], c(1.0494900450045619, 1e300))
   sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(x)
   expect_identical(sd$exp, c(-1L, 0L, -307L, 300L, -324L, -323L, 3L, -1L))
   expect_identical(sd$head, c(167813721447229, 104949004500456, 712023634722304, 1e14, 5e14, 1.5e14, 1.23455e14, 3e14))
