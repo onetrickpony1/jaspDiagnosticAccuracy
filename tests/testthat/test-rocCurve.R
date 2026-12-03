@@ -1401,6 +1401,9 @@ test_that("A p that underflows to 0 gets a footnote", {
 })
 
 test_that("Coordinates thresholds get enough significant digits per marker to show them between their values", {
+  # Skipped under jaspTools' form pipeline, whose data bridge turns the tiny and tooClose values into 1 (see
+  # skipIfBridgeLosesPrecision in helper-rocCurve.R and https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724).
+  skipIfBridgeLosesPrecision()
   # Each finite threshold is a midpoint between two neighbouring observed values. The digits are the fewest
   # (4 to 15) with which the rounded threshold lies strictly between those two values. Hand reasoning:
   # fine: values 10.001, 10.003, ..., 10.019, thresholds 10.002, ..., 10.018. With 4 digits 10.002 shows as
@@ -1577,6 +1580,9 @@ test_that("Cut-off thresholds get the digits that show them between their values
 })
 
 test_that("Cut-off table: thresholds that even 15 digits cannot show get a footnote naming the marker", {
+  # Skipped under jaspTools' form pipeline, whose data bridge turns 1 + k * 1e-15 into 1 (see
+  # skipIfBridgeLosesPrecision in helper-rocCurve.R and https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724).
+  skipIfBridgeLosesPrecision()
   # Values 1 + k * 1e-15 for k = 0, ..., 3, controls k = 0, 2 and cases k = 1, 3: the finite Youden thresholds
   # lie about 0.5e-15 from their values and need 16 significant digits.
   df <- data.frame(outcome = factor(c("n", "p", "n", "p"), levels = c("n", "p")), close = 1 + (0:3) * 1e-15)

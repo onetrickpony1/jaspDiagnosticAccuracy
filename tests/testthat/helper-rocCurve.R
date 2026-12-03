@@ -5,6 +5,22 @@
 # inst/Description.qml (jaspTools getQMLFile()), so the name is the R function's, not the form's.
 analysisName <- "rocCurve"
 
+# TRUE when jaspTools sends the options through the QML form and the data through jaspSyntax's data bridge, as
+# it does since jaspTools#91 (it then imports jaspSyntax; the jaspTools before it does not).
+usesFormPipeline <- function() {
+  description <- utils::packageDescription("jaspTools")
+  grepl("\\bjaspSyntax\\b", paste(description$Imports, description$Depends))
+}
+
+# The data bridge of the form pipeline loses precision: scale values 1 + k * 1e-12 and 1 + k * 1e-15 arrive in the
+# analysis as 1, while 1 + k * 1e-9 arrive exactly (diagnostic run, jaspTools 9c63d89, jaspSyntax 03f84c2:
+# https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724). JASP itself keeps every
+# double, so the tests that need such values are skipped only under that pipeline.
+skipIfBridgeLosesPrecision <- function() {
+  testthat::skip_if(usesFormPipeline(),
+                    "jaspTools' data bridge (jaspTools#91) turns 1 + k * 1e-12 into 1; see helper-rocCurve.R")
+}
+
 readTestData <- function(file) {
   df <- utils::read.csv(testthat::test_path(file), stringsAsFactors = FALSE)
   df
