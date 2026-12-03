@@ -49,7 +49,7 @@ How the threshold in the cut-off table is chosen. Enabled when the cut-off table
 
 Except for Threshold, the criteria choose from pROC's thresholds (see "Thresholds and the classification rule" below). When several thresholds are exactly equally good, each gets its own row. This can happen with Youden index and Closest to (0, 1). Fixed sensitivity and Fixed specificity break ties as above, so they give one row.
 
-Except for Threshold, the criteria choose the threshold from the same data that then give its statistics. So the sensitivity, specificity and the other statistics at that threshold are optimistic: on average they are higher than the same threshold would give in new data. Their confidence intervals assume a threshold fixed in advance, so they are too narrow. The bias is largest in small samples (Ewald, 2006; Leeflang et al., 2008). A footnote in the cut-off table says so. To avoid it, use a threshold set before you saw the data (the Threshold criterion), for example from an earlier study, or check the chosen threshold in new data.
+Except for Threshold, the criteria choose the threshold from the same data that then give its statistics. So the sensitivity, specificity and the other statistics at that threshold are optimistic: on average they are higher than the same threshold would give in new data. Their confidence intervals assume a threshold fixed in advance and do not allow for the choice. The bias is largest in small samples (Ewald, 2006; Leeflang et al., 2008). A footnote in the cut-off table says so. To avoid it, use a threshold set before you saw the data (the Threshold criterion), for example from an earlier study, or check the chosen threshold in new data.
 
 #### Prevalence for PPV and NPV
 The prevalence used to compute the positive and negative predictive values from sensitivity and specificity. Enabled when the cut-off table or the coordinates table is on.
@@ -75,11 +75,11 @@ The prevalence used to compute the positive and negative predictive values from 
 
 ### The logit interval
 -------
-The DeLong interval is the AUC plus and minus z times the SE, cut to the range 0 to 1. At high AUC values it covers the true AUC less often than the confidence level says (Qin & Hotilovac, 2008). The DeLong (logit) choice builds the interval on the logit scale, logit(AUC) = log(AUC / (1 - AUC)), and transforms the limits back:
+The DeLong interval is the AUC plus and minus z times the SE, cut to the range 0 to 1. At high AUC values it covers the true AUC less often than the confidence level says (Qin & Hotilovac, 2008, as reported by Kottas et al., 2014). The DeLong (logit) choice builds the interval on the logit scale, logit(AUC) = log(AUC / (1 - AUC)), and transforms the limits back:
 
 - lower, upper = expit(logit(AUC) ± z SE / (AUC (1 - AUC))), with expit(x) = 1 / (1 + exp(-x)).
 
-Here z is the normal quantile for the confidence level and SE is the DeLong standard error of the table. SE / (AUC (1 - AUC)) is the standard error on the logit scale (the delta method). The limits always lie strictly between 0 and 1, and the interval is not symmetric around the AUC. Qin and Hotilovac (2008) compared nine non-parametric intervals for the AUC and recommended this one, the Mann-Whitney interval on the logit scale, for its coverage. The Mann-Whitney variance in that interval equals the DeLong variance (Kampf et al., 2026).
+Here z is the normal quantile for the confidence level and SE is the DeLong standard error of the table. SE / (AUC (1 - AUC)) is the standard error on the logit scale (the delta method). The limits never fall outside the range 0 to 1, and the interval is not symmetric around the AUC. Qin and Hotilovac (2008) compared nine non-parametric intervals for the AUC. They found good coverage for two of them: this one, the Mann-Whitney interval on the logit scale, and an interval based on empirical likelihood (as reported by Kottas et al., 2014). Without ties, the Mann-Whitney variance in that interval equals the DeLong variance (Kampf et al., 2026).
 
 The logit of 0 or 1 is not defined. So at an AUC of 0 or 1 (the classes do not overlap) the interval is left empty, with a footnote. The DeLong SE is then 0, so the DeLong interval would be the single point 0 or 1, which says nothing about the uncertainty either.
 
@@ -165,6 +165,7 @@ A marker without a curve (for example a constant marker, or one with no cases in
 - Hanley, J. A., & McNeil, B. J. (1982). The meaning and use of the area under a receiver operating characteristic (ROC) curve. *Radiology, 143*(1), 29-36. https://doi.org/10.1148/radiology.143.1.7063747
 - Holm, S. (1979). A simple sequentially rejective multiple test procedure. *Scandinavian Journal of Statistics, 6*(2), 65-70. https://www.jstor.org/stable/4615733
 - Kampf, J., Vogel, L. H., Dykun, I., Rassaf, T., & Mahabadi, A. A. (2026). A new confidence interval based on the theory of U-statistics for the area under the curve. *Modern Stochastics: Theory and Applications, 13*(1), 57-82. https://doi.org/10.15559/25-VMSTA285
+- Kottas, M., Kuss, O., & Zapf, A. (2014). A modified Wald interval for the area under the ROC curve (AUC) in diagnostic case-control studies. *BMC Medical Research Methodology, 14*, 26. https://doi.org/10.1186/1471-2288-14-26
 - Leeflang, M. M. G., Moons, K. G. M., Reitsma, J. B., & Zwinderman, A. H. (2008). Bias in sensitivity and specificity caused by data-driven selection of optimal cutoff values: Mechanisms, magnitude, and solutions. *Clinical Chemistry, 54*(4), 729-737. https://doi.org/10.1373/clinchem.2007.096032
 - Qin, G., & Hotilovac, L. (2008). Comparison of non-parametric confidence intervals for the area under the ROC curve of a continuous-scale diagnostic test. *Statistical Methods in Medical Research, 17*(2), 207-221. https://doi.org/10.1177/0962280207087173
 - Robin, X., Turck, N., Hainard, A., Tiberti, N., Lisacek, F., Sanchez, J.-C., & Müller, M. (2011). pROC: An open-source package for R and S+ to analyze and compare ROC curves. *BMC Bioinformatics, 12*, 77. https://doi.org/10.1186/1471-2105-12-77
