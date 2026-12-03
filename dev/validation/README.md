@@ -10,6 +10,7 @@ These values are worked out without the module's code. The tests in `tests/testt
 | `cutoffs.R` | Thresholds (midpoints plus -Inf and Inf), confusion counts, sensitivity and specificity with Clopper-Pearson CIs (`binom.test`), PPV and NPV by Bayes' rule, LR+, LR-, accuracy, Youden's J, and the four cut-off criteria with ties kept. Base R only. |
 | `reference.R` | Writes the data sets, computes every value with the two files above, checks each against pROC, ROCR, pROC's own test files, Hanley & McNeil and SAS, and stops on any disagreement. Writes `reference-values.csv`. |
 | `reference-values.csv` | Every value (id, value, source). |
+| `exact-decimals.py` | Writes `tests/testthat/exactDecimals.csv`: 1,394 doubles, stored as hex, with the fields of their exact decimal value (Python `decimal.Decimal`) and of their shortest round-trip decimal (Python `repr`). The test "Exact and shortest decimals equal a reference table..." compares the module's threshold-digit functions with it on every platform. Run it with `python3 dev/validation/exact-decimals.py` from the repository root. |
 
 Run it from the repository root, in an R that has pROC 1.19.0.1 and ROCR 1.0-11:
 
