@@ -663,6 +663,14 @@ test_that("Positive level not among the levels present stops with an error", {
   } else {
     expectValidationError(results, "The positive level 'Unknown' is not among the levels")
   }
+  # The module's own check, called directly, so it is tested whichever way the run above went. decodeColNames
+  # gives the name back unchanged here (no column names are encoded).
+  ensureModuleLoaded()
+  testthat::local_mocked_bindings(decodeColNames = function(x, ...) x, .package = "jaspDiagnosticAccuracy")
+  err <- tryCatch(jaspDiagnosticAccuracy:::.rocPrepareOutcome(df, options), validationError = function(e) e)
+  expect_true(inherits(err, "validationError"))
+  expect_identical(conditionMessage(err),
+                   "The positive level 'Unknown' is not among the levels of the outcome 'outcome3' in the data (Good, Poor). Choose another positive level.")
 })
 
 test_that("Empty unused outcome level is dropped: the analysis runs with the two levels present", {
@@ -1400,40 +1408,33 @@ test_that("A p that underflows to 0 gets a footnote", {
   expect_match(footnoteText(el), "below the smallest positive number R can store", fixed = TRUE)
 })
 
-test_that("Coordinates thresholds get enough significant digits per marker to show them between their values", {
-  # Skipped under jaspTools' form pipeline, whose data bridge turns the tiny and tooClose values into 1 (see
-  # skipIfBridgeLosesPrecision in helper-rocCurve.R and https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724).
-  skipIfBridgeLosesPrecision()
-  # Each finite threshold is a midpoint between two neighbouring observed values. The digits are the fewest
-  # (4 to 15) with which the rounded threshold lies strictly between those two values. Hand reasoning:
-  # fine: values 10.001, 10.003, ..., 10.019, thresholds 10.002, ..., 10.018. With 4 digits 10.002 shows as
-  #   10.00, below 10.001; with 5 it shows as 10.002. So sf:5.
-  # coarse: values 1, ..., 10, thresholds 1.5, ..., 9.5: 4 digits show them exactly. So sf:4.
-  # tiny: values 1 + k * 1e-12, thresholds about 1 + (k + 0.5) * 1e-12. With 13 digits (steps of 1e-12) the
-  #   second threshold, the double 1.00000000000150013..., shows as 1.000000000002, above its upper value, the
-  #   double 1.00000000000199995... (sprintf("%.25f")). With 14 digits (steps of 1e-13) every threshold shows
-  #   as 1.0000000000005, 1.0000000000015 and so on, strictly between its values. So sf:14.
-  # tooClose: values 1 + k * 1e-15: the thresholds need 16 digits, so the cap of 15 applies, with a footnote.
-  fine     <- 10.001 + 0.002 * (0:9)
-  coarse   <- 1:10
-  tiny     <- 1 + (0:9) * 1e-12
-  tooClose <- 1 + (0:9) * 1e-15
-  df <- data.frame(outcome = factor(rep(c("n", "p"), 5), levels = c("n", "p")), fine = fine, coarse = coarse,
-                   tiny = tiny, tooClose = tooClose)
-  expect_identical(signif(10.002, 4), 10)
-  expect_identical(signif(10.002, 5), 10.002)
+# Each finite threshold is a midpoint between two neighbouring observed values. The digits are the fewest (4 to
+# 15) with which the rounded threshold lies strictly between those two values. Hand reasoning:
+# fine: values 10.001, 10.003, ..., 10.019, thresholds 10.002, ..., 10.018. With 4 digits 10.002 shows as
+#   10.00, below 10.001; with 5 it shows as 10.002. So sf:5.
+# coarse: values 1, ..., 10, thresholds 1.5, ..., 9.5: 4 digits show them exactly. So sf:4.
+# tiny: values 1 + k * 1e-12, thresholds about 1 + (k + 0.5) * 1e-12. With 13 digits (steps of 1e-12) the
+#   second threshold, the double 1.00000000000150013..., shows as 1.000000000002, above its upper value, the
+#   double 1.00000000000199995... (sprintf("%.25f")). With 14 digits (steps of 1e-13) every threshold shows
+#   as 1.0000000000005, 1.0000000000015 and so on, strictly between its values. So sf:14.
+# tooClose: values 1 + k * 1e-15: the thresholds need 16 digits, so the cap of 15 applies, with a footnote.
+coordinatesDigitsData <- function() {
+  data.frame(outcome = factor(rep(c("n", "p"), 5), levels = c("n", "p")), fine = 10.001 + 0.002 * (0:9),
+             coarse = 1:10, tiny = 1 + (0:9) * 1e-12, tooClose = 1 + (0:9) * 1e-15)
+}
 
-  options <- rocOptions(c("fine", "coarse", "tiny", "tooClose"), positiveLevel = "p")
+# Runs the coordinates table for the markers and checks the digits of every threshold cell and the footnote.
+checkCoordinatesDigits <- function(expected, footnoted) {
+  options <- rocOptions(names(expected), positiveLevel = "p")
   # The markers are continuous, so scale, as in JASP. Without a type the form pipeline of jaspTools (since
   # jaspTools#91) guesses one, and it reads tiny and tooClose as ordinal columns with the single label "1".
-  options$tests.types <- list("scale", "scale", "scale", "scale")
+  options$tests.types <- as.list(rep("scale", length(expected)))
   options$coordinatesTable <- TRUE
-  results <- jaspTools::runAnalysis(analysisName, df, options)
+  results <- jaspTools::runAnalysis(analysisName, coordinatesDigitsData(), options)
   expectNoError(results)
   expect_identical(schemaField(results, "coordinatesTable", "threshold")[["type"]], "mixed")
   el <- getTableElement(results, "coordinatesTable")
   rows <- el[["data"]]
-  expected <- c(fine = "sf:5", coarse = "sf:4", tiny = "sf:14", tooClose = "sf:15")
   for (m in names(expected)) {
     mine <- rowsFor(rows, "marker", m)
     # 10 values give 9 midpoints plus -Inf and Inf.
@@ -1444,14 +1445,32 @@ test_that("Coordinates thresholds get enough significant digits per marker to sh
     }
   }
   fn <- footnoteText(el)
-  expect_match(fn, "tooClose: the thresholds are rounded for display", fixed = TRUE)
-  for (m in c("fine", "coarse", "tiny"))
-    expect_false(grepl(paste0(m, ": the thresholds are rounded"), fn, fixed = TRUE), label = paste(m, "no footnote"))
+  for (m in names(expected)) {
+    if (m %in% footnoted)
+      expect_match(fn, paste0(m, ": the thresholds are rounded for display"), fixed = TRUE)
+    else
+      expect_false(grepl(paste0(m, ": the thresholds are rounded"), fn, fixed = TRUE), label = paste(m, "no footnote"))
+  }
+  rows
+}
+
+test_that("Coordinates thresholds get enough significant digits per marker to show them between their values", {
+  expect_identical(signif(10.002, 4), 10)
+  expect_identical(signif(10.002, 5), 10.002)
+  rows <- checkCoordinatesDigits(c(fine = "sf:5", coarse = "sf:4"), footnoted = character(0))
   # The values are unchanged: the fine marker's finite thresholds are the midpoints 10.002, ..., 10.018.
   fineValues <- vapply(rowsFor(rows, "marker", "fine"), function(r) as.character(cellValue(r[["threshold"]])), "")
   finiteFine <- suppressWarnings(as.numeric(fineValues))
   finiteFine <- sort(finiteFine[is.finite(finiteFine)])
   expect_equal(finiteFine, 10.002 + 0.002 * (0:8), tolerance = 1e-12)
+})
+
+test_that("Coordinates thresholds of values 1e-12 and 1e-15 apart: 14 digits, and the cap of 15 with a footnote", {
+  # Skipped while the data bridge of jaspTools' form pipeline turns these values into 1 (bridgeKeepsStep in
+  # helper-rocCurve.R; https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724).
+  skipIfBridgeLosesStep(1e-12)
+  skipIfBridgeLosesStep(1e-15)
+  checkCoordinatesDigits(c(fine = "sf:5", coarse = "sf:4", tiny = "sf:14", tooClose = "sf:15"), footnoted = "tooClose")
 })
 
 test_that("Coordinates thresholds near 1e10 and near timestamps get enough digits", {
@@ -1580,9 +1599,9 @@ test_that("Cut-off thresholds get the digits that show them between their values
 })
 
 test_that("Cut-off table: thresholds that even 15 digits cannot show get a footnote naming the marker", {
-  # Skipped under jaspTools' form pipeline, whose data bridge turns 1 + k * 1e-15 into 1 (see
-  # skipIfBridgeLosesPrecision in helper-rocCurve.R and https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724).
-  skipIfBridgeLosesPrecision()
+  # Skipped while the data bridge of jaspTools' form pipeline turns 1 + k * 1e-15 into 1 (bridgeKeepsStep in
+  # helper-rocCurve.R; https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724).
+  skipIfBridgeLosesStep(1e-15)
   # Values 1 + k * 1e-15 for k = 0, ..., 3, controls k = 0, 2 and cases k = 1, 3: the finite Youden thresholds
   # lie about 0.5e-15 from their values and need 16 significant digits.
   df <- data.frame(outcome = factor(c("n", "p", "n", "p"), levels = c("n", "p")), close = 1 + (0:3) * 1e-15)
@@ -2000,6 +2019,29 @@ test_that("Exact decimals: the fields of the full exact expansion, on every plat
   }
 })
 
+test_that("Exact and shortest decimals equal a reference table made with Python's decimal module, on every platform", {
+  # tests/testthat/exactDecimals.csv, written by dev/validation/exact-decimals.py: 1,394 doubles (random bit
+  # patterns, subnormals, powers of 2 and their neighbours, values near powers of 10, short decimals and ties),
+  # stored as hex so that every platform reads the same doubles. The exact fields come from decimal.Decimal(x),
+  # the shortest from repr(x).
+  ref <- utils::read.csv(testthat::test_path("exactDecimals.csv"), colClasses = c(hex = "character"))
+  x <- as.numeric(ref$hex)
+  expect_false(anyNA(x))
+  expect_identical(sprintf("%a", x[2]), "0x1.387cp+13")  # the hex reads back: 9999.5
+  dec <- jaspDiagnosticAccuracy:::.rocDecimal(x)
+  expect_identical(dec$sign, as.numeric(ref$sign))
+  expect_identical(dec$exp, ref$exactExp)
+  expect_identical(dec$head, as.numeric(ref$exactHead))
+  expect_identical(dec$following, ref$exactFollowing)
+  expect_identical(dec$tail, ref$exactTail)
+  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(x)
+  expect_identical(sd$sign, as.numeric(ref$sign))
+  expect_identical(sd$exp, ref$shortestExp)
+  expect_identical(sd$head, as.numeric(ref$shortestHead))
+  expect_identical(sd$following, ref$shortestFollowing)
+  expect_identical(sd$tail, ref$shortestTail)
+})
+
 test_that("Shortest decimals: the digits JavaScript and ICU give, without reading decimals back with as.numeric", {
   # Expected digits from JavaScript's String(x) (the same as Python's repr, both the shortest decimal that reads
   # back, the closest one when several are as short):
@@ -2169,6 +2211,18 @@ test_that("Empty outcome cells count as missing, as in JASP", {
     expect_match(footnoteText(el), "Positive level: pos.", fixed = TRUE)
   }
 
+  # An empty positive level (from a saved file or R, not through the form) also means "not chosen": the module
+  # takes the second level present, pos, for both kinds of outcome column.
+  ensureModuleLoaded()
+  for (outcome in list(y, factor(y, levels = c("", "neg", "pos")))) {
+    df <- data.frame(x = x)
+    df$outcome <- outcome
+    prepared <- jaspDiagnosticAccuracy:::.rocPrepareOutcome(df, list(outcome = "outcome", positiveLevel = ""))
+    expect_identical(prepared$positive, "pos")
+    expect_identical(prepared$negative, "neg")
+    expect_identical(sum(is.na(prepared$y)), 2L)
+  }
+
   # Only one level left after the empty cells: the outcome error, not a message from pROC.
   df <- data.frame(outcome = c("", "", "", "x", "x", "x"), m = 1:6, stringsAsFactors = FALSE)
   results <- jaspTools::runAnalysis(analysisName, df, rocOptions("m", positiveLevel = "x"))
@@ -2178,10 +2232,15 @@ test_that("Empty outcome cells count as missing, as in JASP", {
 })
 
 test_that("Encoded column names: every label, footnote, plot label and error shows the decoded name", {
-  # JASP gives the analysis encoded column names (jaspColumn1, ...) and decodes them through
-  # .decodeColNamesLax, which jaspBase::decodeColNames finds by name. jaspTools encodes the names
-  # (encodeOptionsAndDataset) but provides no decoder, so this test supplies one that replaces each encoded name
-  # anywhere in a string, as JASP's does. Any text built without decodeColNames would keep "jaspColumn".
+  # JASP gives the analysis encoded column names and decodes them through .decodeColNamesLax, which
+  # jaspBase::decodeColNames finds by name. Two ways to run this, depending on the jaspTools version:
+  # - since jaspTools#91, runAnalysis() encodes the names itself through the form (JASPColumn_..._Encoded) and
+  #   supplies the decoder; encodeOptionsAndDataset() gives the options and data back unchanged;
+  # - before it, encodeOptionsAndDataset() encodes the names (jaspColumn1, ...) but jaspTools provides no
+  #   decoder, so this test supplies one that replaces each encoded name anywhere in a string, as JASP's does.
+  # Either way, any text built without decodeColNames would keep an encoded name ("jaspcolumn", any case). With a
+  # jaspBase before 0.20.6 (as in renv.lock), jaspTools#91 also decodes the results text afterwards
+  # (collectRunResults), so there only the plot labels, which it does not decode, catch a missing decodeColNames.
   df <- data.frame(`out come` = factor(c(rep("pos", 6), rep("neg", 6)), levels = c("neg", "pos")),
                    `my marker` = c(1, 2, 3, 9, 9, 9, 1, 1, 1, 1, 1, 1), `k k` = rep(3, 12), `w w` = c(Inf, NA, 1:10),
                    check.names = FALSE)

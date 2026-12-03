@@ -5,32 +5,49 @@
 # inst/Description.qml (jaspTools getQMLFile()), so the name is the R function's, not the form's.
 analysisName <- "rocCurve"
 
-# TRUE when jaspTools sends the options through the QML form and the data through jaspSyntax's data bridge, as
-# it does since jaspTools#91 (it then imports jaspSyntax; the jaspTools before it does not).
-usesFormPipeline <- function() {
-  description <- utils::packageDescription("jaspTools")
-  grepl("\\bjaspSyntax\\b", paste(description$Imports, description$Depends))
-}
+helperState <- new.env()
+helperState$keeps <- list()
 
-# The data bridge of the form pipeline loses precision: scale values 1 + k * 1e-12 and 1 + k * 1e-15 arrive in the
-# analysis as 1, while 1 + k * 1e-9 arrive exactly (diagnostic run, jaspTools 9c63d89, jaspSyntax 03f84c2:
-# https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724). JASP itself keeps every
-# double, so the tests that need such values are skipped only under that pipeline.
-skipIfBridgeLosesPrecision <- function() {
-  testthat::skip_if(usesFormPipeline(),
-                    "jaspTools' data bridge (jaspTools#91) turns 1 + k * 1e-12 into 1; see helper-rocCurve.R")
-}
-
-# jaspTools installs the module on its first runAnalysis() in a session (on CI there is no installed copy before
-# that). Tests that call the module's functions directly run this first, so they also work as the first tests.
+# jaspTools installs the module from this folder on its first runAnalysis() in a session (on CI there is no
+# installed copy before that). Tests that call the module's functions directly run this first, so they also work
+# as the first tests and never use an older installed copy. The warm-up run happens once per session.
 ensureModuleLoaded <- function() {
-  if (requireNamespace("jaspDiagnosticAccuracy", quietly = TRUE))
-    return(invisible(TRUE))
-  df <- data.frame(outcome = factor(rep(c("n", "p"), 3), levels = c("n", "p")), m = c(1, 4, 2, 5, 3, 6))
-  options <- rocOptions("m", positiveLevel = "p")
-  options$tests.types <- list("scale")
-  jaspTools::runAnalysis(analysisName, df, options, quiet = TRUE)
+  if (!isTRUE(helperState$warmedUp)) {
+    df <- data.frame(outcome = factor(rep(c("n", "p"), 3), levels = c("n", "p")), m = c(1, 4, 2, 5, 3, 6))
+    options <- rocOptions("m", positiveLevel = "p")
+    options$tests.types <- list("scale")
+    jaspTools::runAnalysis(analysisName, df, options, quiet = TRUE)
+    helperState$warmedUp <- TRUE
+  }
   invisible(requireNamespace("jaspDiagnosticAccuracy", quietly = TRUE))
+}
+
+# TRUE when values 1 + k * step reach the analysis as distinct values. jaspTools' form pipeline (jaspTools#91)
+# passes the data through jaspSyntax's data bridge, which turned 1 + k * 1e-12 and 1 + k * 1e-15 into 1, while
+# 1 + k * 1e-9 arrived exactly (diagnostic run with jaspTools 9c63d89 and jaspSyntax 03f84c2:
+# https://github.com/onetrickpony1/jaspDiagnosticAccuracy/actions/runs/47011196724). JASP itself keeps every
+# double. The check is one small run, made once per step and session: controls 1 and 1 + 2 * step, cases
+# 1 + step and 1 + 3 * step give an AUC of 0.75 when the values arrive distinct, and no AUC when they arrive equal.
+bridgeKeepsStep <- function(step) {
+  key <- format(step)
+  if (is.null(helperState$keeps[[key]])) {
+    df <- data.frame(outcome = factor(c("n", "p", "n", "p"), levels = c("n", "p")), m = 1 + (0:3) * step)
+    options <- rocOptions("m", positiveLevel = "p")
+    options$tests.types <- list("scale")
+    options$cutoffTable <- FALSE
+    results <- jaspTools::runAnalysis(analysisName, df, options, quiet = TRUE)
+    row <- findElement(results[["results"]], "aucTable")[["data"]][[1]]
+    auc <- suppressWarnings(as.numeric(row[["auc"]]))
+    helperState$keeps[[key]] <- length(auc) == 1 && isTRUE(abs(auc - 0.75) < 1e-12)
+  }
+  helperState$keeps[[key]]
+}
+
+# Skips a test that needs values 1 + k * step when they do not reach the analysis distinct (see bridgeKeepsStep).
+# The test comes back by itself once the bridge keeps them.
+skipIfBridgeLosesStep <- function(step) {
+  testthat::skip_if_not(bridgeKeepsStep(step),
+                        sprintf("the data bridge of jaspTools' form pipeline turns 1 + k * %s into 1; see bridgeKeepsStep in helper-rocCurve.R", format(step)))
 }
 
 readTestData <- function(file) {

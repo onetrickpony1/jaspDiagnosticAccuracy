@@ -216,7 +216,9 @@ test_that("Every saved example file, upgraded as Upgrades.qml says, has only the
     # Every option of the form is in the file, except options added since the file's version, which must have a
     # default in the form (optionsAddedSince). A renamed option that no ChangeRename covers fails here (its new
     # name is missing) and above (its old name is unknown).
-    missing <- setdiff(names(formOptions), names(options))
+    # formOptionNames(), not names(formOptions): analysisOptions() leaves out options whose default is an empty
+    # list, such as `tests`, so a file without them would pass unnoticed.
+    missing <- setdiff(formOptionNames(), names(options))
     allowed <- optionsNewSince(savedVersion)
     expect_identical(setdiff(missing, allowed), character(0),
                      label = paste(label, "options of the form missing from the file that are not new since its version"))
