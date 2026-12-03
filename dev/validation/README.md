@@ -23,7 +23,7 @@ The R of the JASP 0.99.0 Flatpak (R 4.5.2) has both: pROC in the `jaspMetaAnalys
 flatpak run --filesystem=$PWD --command=Rscript org.jaspstats.JASP -e '.libPaths(c("/app/Modules/module_libs/jaspMetaAnalysis", "/app/Modules/module_libs/jaspMachineLearning", .libPaths())); source("dev/validation/reference.R")'
 ```
 
-The run on 2026-11-27 made 1,189 checks. All of them agreed, at a relative tolerance of 1e-12 unless stated.
+The run on 2026-12-03 made 1,225 checks (1,189 before sections 14 and 15 were added). All of them agreed, at a relative tolerance of 1e-12 unless stated.
 
 ## Data sets (in `tests/testthat/`)
 
@@ -160,6 +160,32 @@ For large n the hand DeLong and curve counts use sorted values and `findInterval
 The stratified bootstrap is checked with a hand version in base R: on each bootstrap sample the controls and then the cases are drawn with replacement, the AUC comes from ranks, and the interval from `quantile()` type 7. It equals `ci.auc(method = "bootstrap", boot.stratified = TRUE)` with the same seed, under both sample kinds ("Rejection", R's default, and "Rounding", which jaspBase uses), for n = 10, 200 and 2,000, both directions and levels 0.5 to 0.999.
 
 One large data set has 50,000 cases and 50,000 controls, so n positive times n negative (2.5 x 10^9) is above 2^31 - 1, the largest integer R stores. Its marker is rounded to two decimals, and a second marker adds noise to it. The AUC, the DeLong SE, the paired test, the sensitivity and specificity at every threshold and the best Youden threshold equal pROC's. The hand bootstrap (100 samples, seeds 11 and 12, sample kind "Rounding") equals pROC's `ci.auc`. The test "Large data" in `tests/testthat/test-rocCurve.R` runs the analysis on the same data.
+
+### Logit interval for the AUC (section 14)
+
+The DeLong interval on the logit scale (Qin & Hotilovac, 2008): logit(AUC) plus or minus z SE / (AUC (1 - AUC)), transformed back. The hand version uses the SE of `delong.R` and writes the logit and its inverse with `log()` and `exp()`; the module uses `qlogis()` and `plogis()`. Each value is checked against the same formula with pROC's `var()` as the variance. Also checked: a numerical derivative of the logit equals 1 / (AUC (1 - AUC)), the delta-method factor (at 1e-8); the interval is symmetric on the logit scale (at 1e-10); and both limits lie strictly inside (0, 1) around the AUC. No program at hand computes this interval, so the reference is the formula, worked out without the module's code.
+
+| Case | AUC | DeLong SE | Logit 95% CI | DeLong 95% CI |
+|---|---|---|---|---|
+| s100b, higher | 0.731369 | 0.051659 | 0.619217 to 0.820086 | 0.630118 to 0.832619 |
+| ndka, higher | 0.611958 | 0.056487 | 0.497331 to 0.715404 | 0.501245 to 0.722671 |
+| wfns, higher | 0.823679 | 0.038339 | 0.735764 to 0.886842 | 0.748535 to 0.898823 |
+| s100b, lower | 0.268631 | 0.051659 | 0.179914 to 0.380783 | 0.167381 to 0.369882 |
+| wfns, lower | 0.176321 | 0.038339 | 0.113158 to 0.264236 | 0.101177 to 0.251465 |
+| s100b, higher, 90% CI | 0.731369 | 0.051659 | 0.638551 to 0.807535 | 0.646397 to 0.816341 |
+| controls 1 to 10, cases 8 and 11 to 19 | 0.975 | 0.028382 | 0.799212 to 0.997390 | 0.919371 to 1 (cut from 1.030629) |
+
+At an AUC of 1 (controls 1, 2, 3, cases 4, 5, 6) the SE is 0 and the logit is not defined, so there is no interval. The module leaves the cells empty, with a footnote.
+
+### Holm's adjustment (section 15)
+
+Holm (1979), written out: sort the k p values, multiply the i-th smallest by k - i + 1, carry the running maximum up and cap at 1. Checked against `stats::p.adjust(method = "holm")` on the aSAH pairs and on four made-up sets: one with a missing p (left out of the family, as `p.adjust` does), ties, values capped at 1, a p of 0, and a single p.
+
+| Pair (aSAH, higher) | p | Holm p |
+|---|---|---|
+| s100b - ndka | 0.164295 | 0.164295 |
+| s100b - wfns | 0.027176 | 0.054352 |
+| ndka - wfns | 0.005146 | 0.015437 |
 
 ### Coordinates with a custom prevalence (section 11)
 
