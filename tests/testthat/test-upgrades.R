@@ -8,7 +8,8 @@ context("ROC Curve: upgrades of saved files")
 # How JASP picks the entries (Upgrades::findClosestVersion, DynamicModule::upgradeOptions): it takes the entry for
 # the analysis whose fromVersion is the saved version or, if there is none, the lowest fromVersion above it. After
 # that entry the analysis has its toVersion, and JASP looks again from there, until no entry is left. An entry
-# for "*" applies to every analysis. A ChangeRename whose old name is missing is skipped; one whose new name is
+# for "*" also counts, but these tests accept only "rocCurve": Upgrades::applyUpgrade looks up the entry by the
+# analysis's own name, so an entry only for "*" breaks there. A ChangeRename whose old name is missing is skipped; one whose new name is
 # already there is an error.
 
 upgradesFile    <- function() testthat::test_path("..", "..", "inst", "Upgrades.qml")
@@ -16,6 +17,9 @@ descriptionFile <- function() testthat::test_path("..", "..", "DESCRIPTION")
 exampleFiles    <- function() sort(Sys.glob(testthat::test_path("upgrade-*-aSAH.jasp")))
 
 # JASP's Version: up to four numbers, missing ones count as 0, so "0.1" is the same as "0.1.0".
+# Careful with a module version 1.0.0: Upgrader::_upgradeOptionsFromJaspFile reads a stored version "1" as 0.8.2
+# when the analysis has no "module" key, as in these files, so a file saved with 1.0.0 would not upgrade as
+# expected. The second test refuses upgrade-1.0.0-* files until that has been checked in JASP.
 jaspVersion <- function(x) {
   x <- as.character(x)
   stopifnot(grepl("^[0-9]+(\\.[0-9]+){0,3}$", x))
@@ -54,7 +58,8 @@ readUpgrades <- function() {
       toVersion       = field("toVersion"),
       from            = sub(".*\\bfrom:\\s*\"([^\"]+)\".*", "\\1", renames, perl = TRUE),
       to              = sub(".*\\bto:\\s*\"([^\"]+)\".*", "\\1", renames, perl = TRUE),
-      otherChanges    = setdiff(changes, "ChangeRename")
+      otherChanges    = setdiff(changes, "ChangeRename"),
+      conditional     = grepl("\\bcondition\\s*:", renames, perl = TRUE)
     )
   })
 }
@@ -107,11 +112,13 @@ test_that("Upgrades.qml has well-formed entries, for rocCurve, up to the version
 
   for (u in upgrades) {
     label <- paste0("Upgrade ", u$fromVersion, " to ", u$toVersion)
-    expect_true(u$functionName %in% c(analysisName, "*"), label = paste(label, "functionName"))
+    expect_identical(u$functionName, analysisName, label = paste(label, "functionName"))
     expect_true(jaspVersion(u$fromVersion) < jaspVersion(u$toVersion), label = paste(label, "goes up"))
     expect_true(jaspVersion(u$toVersion) <= descriptionVersion(), label = paste(label, "toVersion <= DESCRIPTION"))
     # These tests only know ChangeRename; another kind of change needs the tests extended first.
     expect_identical(u$otherChanges, character(0), label = paste(label, "changes other than ChangeRename"))
+    # A ChangeRename with a condition applies only to some files; these tests would apply it to all of them.
+    expect_false(any(u$conditional), label = paste(label, "has a ChangeRename with a condition, which these tests do not handle"))
     expect_identical(length(u$from), length(u$to), label = paste(label, "from and to"))
     expect_false(anyDuplicated(u$from) > 0, label = paste(label, "renames each option once"))
   }
@@ -133,7 +140,9 @@ test_that("Upgrades.qml has well-formed entries, for rocCurve, up to the version
       expect_true(renamed %in% formOptions, label = paste0("'", old, "' becomes '", renamed, "', an option of the form"))
     }
 
-  first <- upgrades[[1]]
+  first <- Filter(function(u) jaspVersion(u$fromVersion) == jaspVersion("0.1.0"), upgrades)
+  expect_equal(length(first), 1L, label = "number of entries from 0.1.0")
+  first <- first[[1]]
   expect_identical(first$fromVersion, "0.1.0")
   expect_identical(first$toVersion, "0.1.1")
   expect_identical(first$from, c("bootstrapReplicates", "compareMarkers"))
@@ -153,6 +162,8 @@ test_that("Every saved example file, upgraded as Upgrades.qml says, has only the
   for (file in files) {
     label        <- basename(file)
     nameVersion  <- sub("^upgrade-(.*)-aSAH\\.jasp$", "\\1", label)
+    if (jaspVersion(nameVersion) == jaspVersion("1"))
+      stop(label, ": JASP reads a stored version 1 as 0.8.2 (see jaspVersion above); check this file in JASP and extend the test first")
     analyses     <- readSavedAnalyses(file)
     expect_equal(length(analyses), 1L, label = paste(label, "number of analyses"))
     analysis     <- analyses[[1]]
