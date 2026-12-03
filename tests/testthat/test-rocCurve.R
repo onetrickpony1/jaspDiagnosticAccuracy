@@ -1065,8 +1065,30 @@ test_that("Paired DeLong: a variance that rounds below zero gives NaN without a 
   Y  <- c(0x1.b68a71e6p-1, 0x1.f16a7862p-1, 0x1.4b7de4fcp-2, 0x1.7764de18p-1)
   X2 <- c(0x1.58103e5800003p-1, 0x1.9a6ccf8p-6, 0x1.9aba3b0000003p-2, 0x1.998d4b8000003p-3)
   Y2 <- c(0x1.b68a71e5ffffdp-1, 0x1.f16a786200004p-1, 0x1.4b7de4fbffffdp-2, 0x1.7764de17fffffp-1)
-  a <- list(nPositive = 4, nNegative = 4, auc = mean(X), placements = list(X = X, Y = Y, theta = mean(X)))
-  b <- list(nPositive = 4, nNegative = 4, auc = mean(X2), placements = list(X = X2, Y = Y2, theta = mean(X2)))
+  # The rounding depends on the platform: sum() adds in long double where R has it, and in double where it does
+  # not (macOS on Apple silicon), where this input gives exactly 0. So the variance is worked out here as the
+  # module does (.rocPairedDelong), and when it is not negative, nearby inputs (the second marker moved by a few
+  # units in the last place) are tried until one gives a negative variance.
+  fit <- function(X, Y) list(nPositive = 4, nNegative = 4, auc = mean(X), placements = list(X = X, Y = Y, theta = mean(X)))
+  variance <- function(a, b) {
+    VR <- a$placements
+    VS <- b$placements
+    SX <- matrix(c(sum((VR$X - VR$theta) * (VR$X - VR$theta)), sum((VS$X - VS$theta) * (VR$X - VR$theta)),
+                   sum((VR$X - VR$theta) * (VS$X - VS$theta)), sum((VS$X - VS$theta) * (VS$X - VS$theta))), 2) / 3
+    SY <- matrix(c(sum((VR$Y - VR$theta) * (VR$Y - VR$theta)), sum((VS$Y - VS$theta) * (VR$Y - VR$theta)),
+                   sum((VR$Y - VR$theta) * (VS$Y - VS$theta)), sum((VS$Y - VS$theta) * (VS$Y - VS$theta))), 2) / 3
+    L <- c(1, -1)
+    (L %*% (SX / 4 + SY / 4) %*% L)[[1]]
+  }
+  a <- fit(X, Y)
+  b <- fit(X2, Y2)
+  tries <- 0
+  while (variance(a, b) >= 0 && tries < 5000) {
+    tries <- tries + 1
+    set.seed(tries)
+    b <- fit(X * (1 + sample(-4:4, 4, TRUE) * 2^-52), Y * (1 + sample(-4:4, 4, TRUE) * 2^-52))
+  }
+  skip_if(variance(a, b) >= 0, "no input near this one gives a negative variance on this platform")
   expect_silent(test <- jaspDiagnosticAccuracy:::.rocPairedDelong(a, b, 0.95))
   expect_true(is.nan(test$lower) && is.nan(test$upper) && is.nan(test$z) && is.nan(test$p))
 })
@@ -1676,7 +1698,10 @@ test_that("Threshold plot: when the tick labels of pretty() would not fit, fewer
   # with 50 characters of labels plus 2 per label, more than the 48 that fit. With n = 4 it gives 5 breaks,
   # -4e+300 to 4e+300, 31 characters plus 10.
   lim <- c(-3e300, 4e300)
-  expect_equal(length(pretty(lim)), 8L)
+  # Where R has long doubles. Without them (macOS on Apple silicon) pretty() gives the 5 breaks of n = 4 already,
+  # which fit, and the module keeps them: the checks after this one hold on both.
+  if (capabilities("long.double"))
+    expect_equal(length(pretty(lim)), 8L)
   expect_equal(pretty(lim, n = 4), c(-4e300, -2e300, 0, 2e300, 4e300))
   expect_equal(jaspDiagnosticAccuracy:::.rocPrettyBreaks(lim), pretty(lim, n = 4))
   # aSAH ndka (3.01 to 419.19) keeps the default: 0, 100, ..., 500.
