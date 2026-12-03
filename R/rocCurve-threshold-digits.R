@@ -55,7 +55,7 @@
 }
 
 # Multiplies whole numbers (the rows of `limbs`, base 10^7, least significant limb first, zero above limb `used`)
-# by a whole number f below 2^28, so that a limb times f plus the carry stays below 2^53. Returns the limbs and
+# by whole numbers f below 2^28 (one for all rows, or one per row), so that a limb times f plus the carry stays below 2^53. Returns the limbs and
 # the number of limbs in use, which grows by at most two. floor(v / 1e7) can come out one too high when v / 1e7
 # lies just below a whole number, and the remainder then shows it.
 .rocLimbsMultiply <- function(limbs, used, f) {
@@ -76,18 +76,23 @@
 # in {-1, 0, 1}: with add = 0 that is m * 2^k, the double itself; with add = -1 or 1 it is the midpoint between
 # the double and its neighbour below or above. Only the first `keep` limbs (from the first non-zero one) are
 # turned into digits; `more` says whether any digit after them is non-zero. Returns list(digits, exp, more):
-# digits without leading zeros, and exp, the exponent of the first digit. Rows with the same k are done together.
+# digits without leading zeros, and exp, the exponent of the first digit. Rows are done together in groups of
+# k - 1 of the same sign within 64 of each other, each row with its own power, so values spread over many
+# binary exponents need few groups.
 .rocExactDigits <- function(m, k, add = 0, keep = 9) {
   n <- length(m)
   add <- rep_len(add, n)
   digits <- character(n)
   exp <- integer(n)
   more <- logical(n)
-  for (kk in unique(k)) {
-    rows <- which(k == kk)
-    p <- kk - 1
+  pAll <- k - 1
+  group <- ifelse(pAll >= 0, 1, -1) * (abs(pAll) %/% 64 + 1)
+  for (g in unique(group)) {
+    rows <- which(group == g)
+    p <- pAll[rows]
+    up <- g > 0
     # Enough limbs for M * 2^p (M below 2^55, so 17 digits) or M * 5^-p, plus two for the last multiplication.
-    nLimbs <- ceiling((17 + if (p >= 0) p * log10(2) else -p * log10(5)) / 7) + 3
+    nLimbs <- ceiling((17 + max(abs(p)) * if (up) log10(2) else log10(5)) / 7) + 3
     limbs <- matrix(0, nrow = length(rows), ncol = nLimbs)
     mm <- m[rows]
     for (j in 1:3) {
@@ -113,12 +118,13 @@
       limbs[zero, j] <- 1e7 - 1
       borrow <- zero
     }
-    # Times 2^p, or times 5^-p with the decimal point -p places from the right.
-    base <- if (p >= 0) 2 else 5
-    maxStep <- if (p >= 0) 27 else 11
+    # Times 2^p, or times 5^-p with the decimal point -p places from the right. Each row takes its own power, in
+    # steps that keep every factor below 2^28; a row that is done multiplies by 1.
+    base <- if (up) 2 else 5
+    maxStep <- if (up) 27 else 11
     q <- abs(p)
-    while (q > 0) {
-      step <- min(q, maxStep)
+    while (any(q > 0)) {
+      step <- pmin(q, maxStep)
       res <- .rocLimbsMultiply(limbs, used, base^step)
       limbs <- res$limbs
       used <- res$used
@@ -141,7 +147,7 @@
     below <- nonZero & col(limbs) < last
     more[rows] <- rowSums(below) > 0
     # The value is M * 2^p (p >= 0) or M * 5^-p * 10^p, and the first digit sits at the top limb.
-    exp[rows] <- as.integer(7L * (top - 1L) + topDigits - 1L + if (p >= 0) 0L else p)
+    exp[rows] <- as.integer(7L * (top - 1L) + topDigits - 1L + if (up) 0L else p)
   }
   list(digits = digits, exp = exp, more = more)
 }
