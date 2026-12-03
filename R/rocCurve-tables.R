@@ -31,7 +31,7 @@
 # case-control design the share of cases is set by the design, so PPV and NPV at that share fit no population.
 .rocPrevalenceText <- function(prevalence) {
   if (is.null(prevalence))
-    return(gettext("PPV and NPV use the sample prevalence, so they apply only if the data are a random sample from the population where the test will be used (not case-control data)."))
+    return(gettext("PPV and NPV use the sample prevalence: valid only for a random sample of the target population, not case-control data."))
   gettextf("PPV and NPV use a prevalence of %s.", format(prevalence, digits = 6))
 }
 
@@ -40,7 +40,7 @@
 .rocDataDrivenCutoffText <- function(options) {
   if (options[["cutoffCriterion"]] == "threshold")
     return(NULL)
-  gettext("The threshold was chosen from these data, so sensitivity, specificity and the other statistics are optimistic, and their intervals assume a threshold fixed in advance.")
+  gettext("Threshold chosen from these data: the statistics are optimistic, and their intervals assume a threshold fixed in advance.")
 }
 
 # p columns use type "pvalue", which jaspBase gives the format "dp:3;p:.001" (R/zzzWrappers.R, addColumnInfo,

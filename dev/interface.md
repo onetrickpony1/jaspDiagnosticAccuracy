@@ -93,8 +93,8 @@ Notes for a non-default choice:
 
 Notes that flag a problem with a default, shown whenever it applies (the tables can mislead without them):
 
-- `cutoffTable`, under every criterion except `threshold`: "The threshold was chosen from these data, so sensitivity, specificity and the other statistics are optimistic, and their intervals assume a threshold fixed in advance." (Ewald, 2006; Leeflang et al., 2008.)
-- `cutoffTable` and `coordinatesTable`, with the sample prevalence: "PPV and NPV use the sample prevalence, so they apply only if the data are a random sample from the population where the test will be used (not case-control data)."
+- `cutoffTable`, under every criterion except `threshold`: "Threshold chosen from these data: the statistics are optimistic, and their intervals assume a threshold fixed in advance." (Ewald, 2006; Leeflang et al., 2008.)
+- `cutoffTable` and `coordinatesTable`, with the sample prevalence: "PPV and NPV use the sample prevalence: valid only for a random sample of the target population, not case-control data."
 
 Notes that flag a problem, each shown only when it applies:
 
