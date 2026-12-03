@@ -91,8 +91,8 @@ expectValidationError <- function(results, pattern = NULL) {
 }
 
 # Notes of dev/interface.md ("Footnotes and plot text"), written out here so the tests do not read them from the module.
-dataDrivenNote <- "The threshold was chosen from these data, so sensitivity, specificity and the other statistics are optimistic, and their intervals assume a threshold fixed in advance."
-samplePrevalenceNote <- "PPV and NPV use the sample prevalence, so they apply only if the data are a random sample from the population where the test will be used (not case-control data)."
+dataDrivenNote <- "Threshold chosen from these data: the statistics are optimistic, and their intervals assume a threshold fixed in advance."
+samplePrevalenceNote <- "PPV and NPV use the sample prevalence: valid only for a random sample of the target population, not case-control data."
 bootstrapDelongNote <- "The SE, z and p use the DeLong method and the normal approximation, as does the comparison of AUCs."
 
 # Reference rows (dev/validation/reference-values.csv)
