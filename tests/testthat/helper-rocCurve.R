@@ -21,6 +21,18 @@ skipIfBridgeLosesPrecision <- function() {
                     "jaspTools' data bridge (jaspTools#91) turns 1 + k * 1e-12 into 1; see helper-rocCurve.R")
 }
 
+# jaspTools installs the module on its first runAnalysis() in a session (on CI there is no installed copy before
+# that). Tests that call the module's functions directly run this first, so they also work as the first tests.
+ensureModuleLoaded <- function() {
+  if (requireNamespace("jaspDiagnosticAccuracy", quietly = TRUE))
+    return(invisible(TRUE))
+  df <- data.frame(outcome = factor(rep(c("n", "p"), 3), levels = c("n", "p")), m = c(1, 4, 2, 5, 3, 6))
+  options <- rocOptions("m", positiveLevel = "p")
+  options$tests.types <- list("scale")
+  jaspTools::runAnalysis(analysisName, df, options, quiet = TRUE)
+  invisible(requireNamespace("jaspDiagnosticAccuracy", quietly = TRUE))
+}
+
 readTestData <- function(file) {
   df <- utils::read.csv(testthat::test_path(file), stringsAsFactors = FALSE)
   df
