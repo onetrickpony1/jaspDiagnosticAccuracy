@@ -89,7 +89,7 @@ Form
 		{
 			name:				"aucCiMethod"
 			title:				qsTr("AUC Confidence Interval")
-			info:				qsTr("How the confidence interval for the AUC is computed. The standard error, z and p always use the DeLong method, whichever interval you choose.")
+			info:				qsTr("How the confidence interval for the AUC is computed. The standard error, z and p always use the DeLong method and the normal approximation, whichever interval you choose, and so does the comparison of AUCs.")
 
 			RadioButton
 			{
@@ -101,10 +101,17 @@ Form
 
 			RadioButton
 			{
+				value:			"delongLogit"
+				label:			qsTr("DeLong (logit)")
+				info:			qsTr("The DeLong interval on the logit scale, transformed back. Its limits always lie between 0 and 1, and it covers better than the default near an AUC of 1. It is not defined when the AUC is 0 or 1.")
+			}
+
+			RadioButton
+			{
 				value:			"bootstrap"
 				label:			qsTr("Bootstrap")
 				childrenOnSameRow:	true
-				info:			qsTr("A percentile interval from stratified bootstrap samples: cases and controls are resampled separately.")
+				info:			qsTr("A percentile interval from stratified bootstrap samples: cases and controls are resampled separately. Only the interval comes from the bootstrap. The standard error, z, p and the comparison of AUCs stay DeLong, with the normal approximation.")
 
 				IntegerField
 				{
@@ -229,7 +236,7 @@ Form
 				value:			"sample"
 				label:			qsTr("Sample prevalence")
 				checked:		true
-				info:			qsTr("The share of positive cases among each marker's complete cases. This is the default.")
+				info:			qsTr("The share of positive cases among each marker's complete cases. This is the default. PPV and NPV at this prevalence apply only if the data are a random sample from the population where the test will be used. In case-control data the share of cases is set by the design, so enter a custom prevalence instead.")
 			}
 
 			RadioButton
@@ -263,6 +270,13 @@ Form
 			label:				qsTr("Compare markers")
 			enabled:			tests.count > 1
 			info:				qsTr("Compare the AUCs of each pair of markers with DeLong's test for paired ROC curves. Enabled with two or more test variables. Only rows where the outcome and every marker are present are used.")
+
+			CheckBox
+			{
+				name:			"comparisonTableCorrectionHolm"
+				label:			qsTr("Holm correction")
+				info:			qsTr("Adds a column of p values adjusted with Holm's method for the number of pairs compared. Off by default.")
+			}
 		}
 
 		CheckBox

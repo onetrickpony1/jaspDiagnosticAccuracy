@@ -27,11 +27,20 @@
     gettextf("Positive level: %s. Higher marker values indicate positive.", results$outcome$positive)
 }
 
-# The footnote for a prevalence you enter, or NULL for the sample prevalence (the default, explained in the help).
+# The prevalence footnote of the cut-off and coordinates tables. The sample prevalence gets a warning: in a
+# case-control design the share of cases is set by the design, so PPV and NPV at that share fit no population.
 .rocPrevalenceText <- function(prevalence) {
   if (is.null(prevalence))
-    return(NULL)
+    return(gettext("PPV and NPV use the sample prevalence, so they apply only if the data are a random sample from the population where the test will be used (not case-control data)."))
   gettextf("PPV and NPV use a prevalence of %s.", format(prevalence, digits = 6))
+}
+
+# The cut-off footnote for a threshold chosen from the data (every criterion except Threshold), or NULL.
+# Ewald (2006) and Leeflang et al. (2008): such estimates are biased upward, most of all in small samples.
+.rocDataDrivenCutoffText <- function(options) {
+  if (options[["cutoffCriterion"]] == "threshold")
+    return(NULL)
+  gettext("The threshold was chosen from these data, so sensitivity, specificity and the other statistics are optimistic, and their intervals assume a threshold fixed in advance.")
 }
 
 # p columns use type "pvalue", which jaspBase gives the format "dp:3;p:.001" (R/zzzWrappers.R, addColumnInfo,
@@ -122,7 +131,10 @@
         }
 
         ci <- .rocAucCi(info, options, bootAucs[[marker]])
-        if (is.null(ci)) {
+        if (is.null(ci) && options[["aucCiMethod"]] == "delongLogit" && info$auc %in% c(0, 1)) {
+          table$addFootnote(gettextf("%s: the logit interval is not defined when the AUC is 0 or 1.", decodeColNames(marker)),
+                            colNames = "lower", rowNames = marker)
+        } else if (is.null(ci)) {
           table$addFootnote(gettextf("%s: the confidence interval could not be computed.", decodeColNames(marker)),
                             colNames = "lower", rowNames = marker)
         } else {
@@ -154,9 +166,14 @@
     table$addFootnote(gettext("When the DeLong standard error is zero (the classes do not overlap), z and p are not defined."))
 
   # The DeLong interval is the default and needs no note; the help explains it, and the Wald test of AUC = 0.5.
+  # The bootstrap changes only the interval, so its note says that the SE, z, p and the comparison stay DeLong.
   if (bootstrap)
-    table$addFootnote(gettextf("Percentile bootstrap interval from %s stratified bootstrap samples.",
-                               formatC(as.integer(options[["bootstrapSamples"]]), format = "d", big.mark = ",")))
+    table$addFootnote(paste(
+      gettextf("Percentile bootstrap interval from %s stratified bootstrap samples.",
+               formatC(as.integer(options[["bootstrapSamples"]]), format = "d", big.mark = ",")),
+      gettext("The SE, z and p use the DeLong method and the normal approximation, as does the comparison of AUCs.")))
+  if (options[["aucCiMethod"]] == "delongLogit")
+    table$addFootnote(gettext("DeLong interval on the logit scale, transformed back."))
   table$addFootnote(.rocDirectionText(results, options))
 }
 
@@ -249,9 +266,11 @@
   .rocAddMarkerFootnotes(table, results)
   if (undefined)
     table$addFootnote(gettext("Empty PPV, NPV or likelihood ratio cells are undefined (a division by zero)."))
-  # The classification rule, the Clopper-Pearson intervals and the sample prevalence are explained in the help.
-  if (!is.null(prevalence))
-    table$addFootnote(.rocPrevalenceText(prevalence))
+  # The classification rule and the Clopper-Pearson intervals are explained in the help.
+  dataDriven <- .rocDataDrivenCutoffText(options)
+  if (!is.null(dataDriven))
+    table$addFootnote(dataDriven)
+  table$addFootnote(.rocPrevalenceText(prevalence))
 }
 
 # Comparison table ----
@@ -262,7 +281,7 @@
     return()
 
   table <- createJaspTable(title = gettext("Paired Comparison of AUCs"))
-  table$dependOn(c(.rocDataDependencies, "comparisonTable", "ciLevel"))
+  table$dependOn(c(.rocDataDependencies, "comparisonTable", "comparisonTableCorrectionHolm", "ciLevel"))
   table$position <- 3
   ciTitle <- .rocCiTitle(options)
   table$addColumnInfo(name = "marker1",    title = gettext("Marker 1"),   type = "string")
@@ -273,6 +292,10 @@
   table$addColumnInfo(name = "upper",      title = gettext("Upper"),      type = "number", overtitle = ciTitle)
   table$addColumnInfo(name = "z",          title = gettext("z"),          type = "number")
   table$addColumnInfo(name = "p",          title = gettext("p"),          type = "pvalue")
+  # Holm's adjusted p values, in their own column with the title jaspAnova uses for its post hoc tests.
+  holm <- isTRUE(options[["comparisonTableCorrectionHolm"]])
+  if (holm)
+    table$addColumnInfo(name = "pHolm",    title = gettext("p<sub>Holm</sub>"), type = "pvalue")
   jaspResults[["comparisonTable"]] <- table
 
   if (!ready)
@@ -307,6 +330,7 @@
   }
 
   pairs <- utils::combn(markers, 2, simplify = FALSE)
+  rows  <- list()
   for (pair in pairs) {
     a <- listwise[[pair[1]]]
     b <- listwise[[pair[2]]]
@@ -341,12 +365,35 @@
         }
       }
     }
-    table$addRows(row, rowNames = rowName)
+    rows[[rowName]] <- row
     for (msg in problem)
       table$addFootnote(msg, colNames = "marker1", rowNames = rowName)
   }
 
+  # Holm (1979), stats::p.adjust(method = "holm"). The family is the pairs that have a p value: an empty p is not
+  # counted (p.adjust leaves out missing values).
+  nHolm <- 0
+  if (holm) {
+    p <- vapply(rows, function(row) if (is.numeric(row$p)) row$p else NA_real_, numeric(1))
+    adjusted <- stats::p.adjust(p, method = "holm")
+    nHolm <- sum(!is.na(p))
+    for (rowName in names(rows)) {
+      rows[[rowName]]$pHolm <- .rocEmpty(adjusted[[rowName]])
+      if (identical(rows[[rowName]]$pHolm, 0))
+        table$addFootnote(.rocPZeroText(), colNames = "pHolm", rowNames = rowName)
+    }
+  }
+  for (rowName in names(rows))
+    table$addRows(rows[[rowName]], rowNames = rowName)
+
   table$addFootnote(gettext("DeLong's test for two paired ROC curves. Difference = AUC of marker 1 - AUC of marker 2."))
+  if (holm && nHolm > 0) {
+    holmText <- sprintf(ngettext(nHolm, "Holm's method adjusts p for %d comparison.", "Holm's method adjusts p for %d comparisons."),
+                        nHolm)
+    if (nHolm < length(pairs))
+      holmText <- paste(holmText, gettext("Pairs without a p value are not counted."))
+    table$addFootnote(holmText, colNames = "pHolm")
+  }
   if (nRemoved > 0)
     table$addFootnote(sprintf(ngettext(nRemoved,
                                        "Only rows where the outcome and every marker are present are used: %d row was left out.",
@@ -448,8 +495,7 @@
   if (undefined)
     table$addFootnote(gettext("Empty PPV or NPV cells are undefined (a division by zero)."))
   # pROC's thresholds and the classification rule are explained in the help.
-  if (!is.null(prevalence))
-    table$addFootnote(.rocPrevalenceText(prevalence))
+  table$addFootnote(.rocPrevalenceText(prevalence))
 }
 
 # Sets the data of a table from a list of parts, each a list of columns plus rowNames. A column is a vector or a
