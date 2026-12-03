@@ -1869,32 +1869,65 @@ test_that("An AUC of 1 gives no pROC warning from the module", {
   expect_equal(fit$se, 0)
 })
 
-test_that("Exact decimals: the short method gives the fields of the full exact expansion", {
-  # The expected fields come from the full exact digits of each double, printed by sprintf with 800 digits (glibc
-  # prints the exact value): the first 15 digits, the 16th, whether a later digit is non-zero, and the exponent.
-  fromFull <- function(x) {
-    s <- sprintf("%.799e", abs(x))
-    digits <- sub(".", "", sub("e.*", "", s), fixed = TRUE)
-    list(sign = sign(x), exp = as.integer(sub(".*e", "", s)), head = as.numeric(substr(digits, 1, 15)),
-         following = as.integer(substr(digits, 16, 16)), tail = grepl("[1-9]", substring(digits, 16)))
+test_that("Exact decimals: the fields of the full exact expansion, on every platform", {
+  # Fields written out from the exact values (printed with 60 digits by glibc's sprintf, which prints the exact
+  # value of a double): 9999.5 is exact; 1234.55 is 1.234549999999999954525...e+03; 2^-1074 is
+  # 4.940656458412465441765...e-324; 0.1 + 0.2 is 3.000000000000000444089...e-01; 1e300 is
+  # 1.000000000000000052504...e+300; the largest double is 1.797693134862315708145...e+308; 2^-1022 is
+  # 2.225073858507201383090...e-308.
+  x <- c(9999.5, 1234.55, 2^-1074, 0.1 + 0.2, 1e300, .Machine$double.xmax, -2^-1022, 0)
+  expect_identical(jaspDiagnosticAccuracy:::.rocDecimal(x),
+                   list(sign = c(1, 1, 1, 1, 1, 1, -1, 0), exp = c(3L, 3L, -324L, -1L, 300L, 308L, -308L, 0L),
+                        head = c(999950000000000, 123454999999999, 494065645841246, 300000000000000, 100000000000000,
+                                 179769313486231, 222507385850720, 0),
+                        following = c(0L, 9L, 5L, 0L, 0L, 5L, 1L, 0L),
+                        tail = c(FALSE, TRUE, TRUE, TRUE, TRUE, TRUE, TRUE, FALSE)))
+  # m and k with a = m * 2^k: 1 = 2^52 * 2^-52, 0.1 = 7205759403792794 * 2^-56, 2^-1074 = 1 * 2^-1074 (subnormal),
+  # 2^-1022 = 2^52 * 2^-1074, the largest double = (2^53 - 1) * 2^971, 3 = (3 * 2^51) * 2^-51.
+  expect_identical(jaspDiagnosticAccuracy:::.rocBinary(c(1, 0.1, 2^-1074, 2^-1022, .Machine$double.xmax, 3)),
+                   list(m = c(2^52, 7205759403792794, 1, 2^52, 2^53 - 1, 3 * 2^51), k = c(-52, -56, -1074, -1074, 971, -51)))
+  # The midpoints next to 1: 1 + 2^-53 above, and below 1 - 2^-54 (a power of 2, so twice as close), written as
+  # (2 * 2^53 - 1) * 2^-54. 1 - 2^-53 is the midpoint below for a double that is not a power of 2.
+  expect_identical(jaspDiagnosticAccuracy:::.rocExactDigits(c(2^52, 2^53, 2^52), c(-52, -53, -52), c(1, -1, -1), keep = Inf),
+                   list(digits = c("100000000000000011102230246251565404236316680908203125",
+                                   "999999999999999944488848768742172978818416595458984375",
+                                   "99999999999999988897769753748434595763683319091796875"),
+                        exp = c(0L, -1L, -1L), more = c(FALSE, FALSE, FALSE)))
+
+  # Where sprintf prints the exact value (glibc on Linux, and macOS), many more doubles are checked against the
+  # full expansion with 800 digits. R 4.5.2 on Windows does not print it, so there only the values above count.
+  if (identical(sprintf("%.39e", 9999.5), "9.999500000000000000000000000000000000000e+03")) {
+    fromFull <- function(x) {
+      s <- sprintf("%.799e", abs(x))
+      digits <- sub(".", "", sub("e.*", "", s), fixed = TRUE)
+      list(sign = sign(x), exp = as.integer(sub(".*e", "", s)), head = as.numeric(substr(digits, 1, 15)),
+           following = as.integer(substr(digits, 16, 16)), tail = grepl("[1-9]", substring(digits, 16)))
+    }
+    set.seed(3)
+    x <- c(0, 5e-324, -5e-324, 2^-1022, .Machine$double.xmax, 1e300, -1e-300, 0.1, 0.1 + 0.2, 1234.55, 2.675, 0.125,
+           2000.5, 9999.5, 1e15 + 0.5, 1e40, 2^-57, 2^-60, 2^140, (1:50) + 0.5, rnorm(200),
+           rnorm(200) * 10^runif(200, -300, 300), 2^runif(100, -1074, 1023), 2^seq(-1074, 1023, by = 7))
+    expect_identical(jaspDiagnosticAccuracy:::.rocDecimal(x), fromFull(x))
   }
-  set.seed(3)
-  x <- c(0, 5e-324, -5e-324, 2^-1022, .Machine$double.xmax, 1e300, -1e-300, 0.1, 0.1 + 0.2, 1234.55, 2.675, 0.125,
-         2000.5, 9999.5, 1e15 + 0.5, 1e40, 2^-57, 2^-60, 2^140, (1:50) + 0.5, rnorm(200),
-         rnorm(200) * 10^runif(200, -300, 300), 2^runif(100, -1074, 1023))
-  expect_identical(jaspDiagnosticAccuracy:::.rocDecimal(x), fromFull(x))
-  # At most 40 significant digits, by hand from the exact expansions: 1234.5 has 5; 0.1 has 55; 2^-30 =
-  # 9.31322574615478515625e-10 has 21; 2^-57 = 6.938893903907228377647697925567626953125e-18 has 40; 2^-60 has
-  # 42; the double 1e39 is a whole number below 1e40; the double 1e40 is above 10^40, so 41 digits; 2^140 has 43.
-  expect_identical(jaspDiagnosticAccuracy:::.rocAtMost40Digits(c(1234.5, 0.1, 2^-30, 2^-57, 2^-60, 1e39, 1e40, 2^140),
-                                                               c(3, -1, -10, -18, -19, 39, 40, 42)),
-                   c(TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE, FALSE))
-  # The shortest decimal of a subnormal double: 5e-324 is "5e-324", and 3 * 2^-1074 (1.48e-323) is "1.5e-323".
-  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(c(5e-324, 3 * 2^-1074))
-  expect_identical(as.numeric("1.5e-323"), 3 * 2^-1074)
-  expect_identical(as.numeric("1e-323"), 2 * 2^-1074)
-  expect_identical(sd$head, c(5e14, 1.5e14))
-  expect_identical(sd$exp, c(-324L, -323L))
+})
+
+test_that("Shortest decimals: the digits JavaScript and ICU give, without reading decimals back with as.numeric", {
+  # Expected digits from JavaScript's String(x) (the same as Python's repr, both the shortest decimal that reads
+  # back, the closest one when several are as short):
+  # - 0.1678137214472291 has 16 digits, although R's as.numeric("0.1678137214472291") is not this double;
+  # - 1.0494900450045619 needs 17, although R's as.numeric("1.049490045004562") gives this double;
+  # - 2^-1017 is 7.120236347223045e-307: the nearest 16-digit decimal, 7.120236347223044e-307, lies below the
+  #   midpoint to the double below (a power of 2, so that one is only a quarter of a unit away), and the next one
+  #   up reads back;
+  # - 1e300 is "1e+300" (R 4.5.2 on macOS on Apple silicon reads "1.00000000000000e+300" as another double);
+  # - the subnormal 5e-324 is "5e-324", and 3 * 2^-1074 is "1.5e-323".
+  x <- c(0.1678137214472291, 1.0494900450045619, 2^-1017, 1e300, 5e-324, 3 * 2^-1074, -1234.55, 0.1 + 0.2)
+  sd <- jaspDiagnosticAccuracy:::.rocShortestDecimal(x)
+  expect_identical(sd$exp, c(-1L, 0L, -307L, 300L, -324L, -323L, 3L, -1L))
+  expect_identical(sd$head, c(167813721447229, 104949004500456, 712023634722304, 1e14, 5e14, 1.5e14, 1.23455e14, 3e14))
+  expect_identical(sd$following, c(1L, 1L, 5L, 0L, 0L, 0L, 0L, 0L))
+  expect_identical(sd$tail, c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE, FALSE, TRUE))
+  expect_identical(sd$sign, c(1, 1, 1, 1, 1, 1, -1, 1))
 })
 
 test_that("Threshold digits follow JASP's own choice of rounding: Intl.NumberFormat below 10^d and 1e6, else toExponential", {
