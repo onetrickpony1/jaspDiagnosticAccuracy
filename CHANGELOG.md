@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Threshold digits on Windows and macOS: the number of significant digits chosen for the thresholds now comes from the exact value of each number on every platform. R on Windows does not print the exact value of a number, and R on macOS (Apple silicon) does not always read a number back exactly, so some thresholds could get one digit too few or too many there. On Linux nothing changes, apart from rare numbers that R read back wrongly (55 of 324,065 in a test).
+- The unit tests run on GitHub Actions on every push to `dev` and `main` and on every pull request to them. A second job runs the validation script with pROC 1.19.0.1 and ROCR 1.0-11 and checks that the reference values are unchanged. The README shows the status of both on `dev`.
+
 ## 0.1.1 - 2026-11-27
 
 - Three example files in `examples/`: the aSAH biomarkers, the CT ratings of Hanley and McNeil (1982), and a simulated screening study. The aSAH example is saved again with this version.
