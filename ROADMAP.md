@@ -1,6 +1,6 @@
 # Roadmap
 
-This is the plan for the module. It can change. Each item links to its issue where one exists. Work reaches `dev` first, and `main` only at a release (see `RELEASING.md`). A release goes from `dev` to `main` when the maintainer decides, once its checks pass. An urgent fix can go out sooner as a patch from `main`.
+This is the plan for the module. It can change. Each item names its issue where one exists. Work reaches `dev` first, and `main` only at a release (see `RELEASING.md`). A release goes from `dev` to `main` when the maintainer decides, once its checks pass. An urgent fix can go out sooner as a patch from `main`.
 
 The order comes from two things: what users ask for most, and the gaps found in a comparison with SPSS, R, MedCalc, Stata, SAS and jamovi (`dev/parity.md`). Features are grouped into releases by theme, so that each release adds one coherent set of tools with its own help section.
 

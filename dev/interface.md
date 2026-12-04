@@ -600,11 +600,11 @@ Symbols follow `dev/interface.md` ("Bayesian ROC Curve", Symbols). New or change
 
 #### Why
 
-The current slope (`dev/interface.md`, "Binormal slope table") is the ROC-GLM fit of Pepe (2000) on each Bayesian bootstrap draw. The validation found three problems:
+An earlier draft of the slope, which never reached a release or `dev`, was the ROC-GLM fit of Pepe (2000) on each Bayesian bootstrap draw. Its validation found three problems. The figures below come from that method's runs of 2026-12-03 and are kept here for the record; its scripts and logs are not in the repository. The gated coverage CSV of the new model (`dev/validation/bayes-binormal-model-coverage-gated.csv`) keeps the old method's coverage on the same data sets in its `old...` columns.
 
-1. It is biased low at finite n, and the percentile interval of the Bayesian bootstrap roughly doubles the bias (Efron and Tibshirani 1993, ch. 13-14; Lo 1987): the median of the slope's posterior was 0.108 below the true b at b = 1.5, 100:100, AUC 0.9 (`dev/validation/README.md`, "Simulation recovery of the slope").
-2. Its 95% coverage was 0.9215 to 0.9565 at 100 and 300 per class (pooled 0.938), and much lower at small n: at 10:40 with AUC 0.9 it was 0.633 (b = 0.5) and 0.787 (b = 0.75), among the data sets that had a slope at all (run of 2026-12-03, `binormal-run/out/coverage-newton.log` in the work folder, lines 63-64).
-3. There is no slope for nearly separated data. At 10:10 with AUC 0.9 the row was empty in 486 to 872 of 2,000 data sets, and at 10:40 with AUC 0.9 in 34 to 132 (same log, lines 39-42 and 63-66).
+1. It is biased low at finite n, and the percentile interval of the Bayesian bootstrap roughly doubles the bias (Efron and Tibshirani 1993, ch. 13-14; Lo 1987): the median of the slope's posterior was 0.108 below the true b at b = 1.5, 100:100, AUC 0.9.
+2. Its 95% coverage was 0.9215 to 0.9565 at 100 and 300 per class (pooled 0.938), and much lower at small n: at 10:40 with AUC 0.9 it was 0.633 (b = 0.5) and 0.787 (b = 0.75), among the data sets that had a slope at all.
+3. There is no slope for nearly separated data. At 10:10 with AUC 0.9 the row was empty in 486 to 872 of 2,000 data sets, and at 10:40 with AUC 0.9 in 34 to 132.
 
 A Bayesian model has none of these by construction: the posterior exists for every data set under a proper prior, and its credible interval is calibrated when averaged over the prior. Whether it also covers well at a fixed b is measured, not assumed (see "Coverage at fixed b" under "Validation (Bayesian)").
 
@@ -743,7 +743,7 @@ Nesting test. With the σ step and any extra move switched off (an internal argu
 
 - 4 chains of `samples` sweeps after a warm-up of max(1,000, ceiling(`samples` / 5)) sweeps, as the existing model, so S = 4 x `samples` draws, the meaning of the total in decision Q8 of `dev/interface.md` (it changes only if OPEN QUESTION A chooses option (b)). Every sweep is kept for the summaries (decision Q4; Owen 2017: thinning pays only when each kept draw has a later cost). Thinning is allowed only for draws with a later cost, here the posterior predictive band, and only if a timing check shows it pays.
 - State `rocBayesBinormalModelState` (replaces `rocBayesSlopeState`): per marker, δ_s, t_s, d_s, M_s / κ_s, V_s / κ_s^2, the chain index, Rhat, and the acceptance rates of the σ step, any extra move and the hinge moves. It depends on `outcome`, `positiveLevel`, `tests`, `direction`, `priorWidth` (decision Q3), `samples`, `setSeed` and, when set, `seed`; not on `ciLevel`, `alternative`, `bayesFactorType` or `monteCarloError`. It is computed when `binormalSlopeTable` or `binormalPlot` is on.
-- The minimal Bayesian bootstrap draw of `R/rocCurveBayesian-binormal-weights.R` and the ROC-GLM solver of `R/rocCurveBayesian-binormal.R` are no longer needed for the slope. The plot's band code is kept and generalised (see "Binormal plot").
+- The earlier draft's Bayesian bootstrap draw and ROC-GLM solver for the slope are not needed and were never added to the module. The plot's band code is kept and generalised (see "Binormal plot").
 - The binormal sampler and the main sampler are separate runs; with a seed both are reproducible, but they are not joint draws.
 
 #### Slope table
@@ -809,7 +809,7 @@ Notes: see "Notes, summary" above and "Notes (Bayesian)".
 
 #### Cost
 
-Measured with a throw-away prototype of the sweep in R (not module code, in the coordinator's scratchpad, `bm-proto/proto.R`), in the JASP Flatpak's R 4.5.2, default samples (4 chains of 2,500 sweeps after a warm-up of 1,000, every sweep kept, no extra move), one marker, on a PC also running a second R process. Times per marker:
+Measured with a throw-away prototype of the sweep in R (not module code, not in the repository), in the JASP Flatpak's R 4.5.2, default samples (4 chains of 2,500 sweeps after a warm-up of 1,000, every sweep kept, no extra move), one marker, on a PC also running a second R process. Times per marker:
 
 | N (classes) | Existing sampler | Binormal model, prototype | Current ROC-GLM slope (`dev/validation/README.md`) |
 |---|---|---|---|
@@ -886,7 +886,7 @@ Of these, decisions 4 to 13 of "Decisions (Bayesian analysis, ROC-GLM slope)" an
 - Peng, F., & Hall, W. J. (1996). Bayesian analysis of ROC curves using Markov-chain Monte Carlo methods. *Medical Decision Making*, 16(4), 404-411. doi:10.1177/0272989X9601600411 (abstract only).
 - Pepe, M. S. (2000). An interpretation for the ROC curve and inference using GLM procedures. *Biometrics*, 56(2), 352-359.
 - Simpson, A. J., & Fitter, M. J. (1973). What is the best index of detectability? *Psychological Bulletin*, 80(6), 481-488.
-- Swets, J. A. (1986). Form of empirical ROCs in discrimination and diagnostic tasks: implications for theory and measurement of performance. *Psychological Bulletin*, 99(2), 181-198 (quoted from expert B's review: "slopes generally between 0.5 and 1.5"; not read here).
+- Swets, J. A. (1986). Form of empirical ROCs in discrimination and diagnostic tasks: implications for theory and measurement of performance. *Psychological Bulletin*, 99(2), 181-198 (cited for "slopes generally between 0.5 and 1.5" by one of the expert reviews, which are kept outside the repository; not read here).
 - Talts, S., Betancourt, M., Simpson, D., Vehtari, A., & Gelman, A. (2018). Validating Bayesian inference algorithms with simulation-based calibration. arXiv:1804.06788 (section 5.1 and Algorithm 2 read).
 - van Doorn, J., Ly, A., Marsman, M., & Wagenmakers, E.-J. (2020). Bayesian rank-based hypothesis testing for the rank sum test, the signed rank test, and Spearman's ρ. *Journal of Applied Statistics*, 47(16), 2984-3006.
 - Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., & Bürkner, P.-C. (2021). Rank-normalization, folding, and localization: an improved R-hat for assessing convergence of MCMC. *Bayesian Analysis*, 16(2), 667-718.
@@ -1111,7 +1111,7 @@ The first draft's grid (a z grid scaled by min(1, σ) over ±8 max(1, σ)) is no
 
 Inner integral, the rank likelihood L(δ, ϑ) at one point. With θ = (μ, σ), μ = δ κ, let G_θ(z) = π_1 Φ((z - μ/2) / σ) + π_0 Φ(z + μ/2), with π_1 = m / N and π_0 = n / N, the pooled mixture CDF, and u = G_θ(z). The class densities in u are the bounded ratios r_1(u) = f_1(z) / g_θ(z) ≤ 1 / π_1 and r_0(u) = f_0(z) / g_θ(z) ≤ 1 / π_0, with z = G_θ⁻¹(u). Without ties, in increasing order of the observed values with labels l_1, ..., l_N: H_1(u) = r_l1(u), H_k(u) = r_lk(u) ∫_0^u H_(k-1), L = ∫_0^1 H_N. This is the existing recursion G_k after the change of variable z = G_θ⁻¹(u), so it is exact. Grid: K + 1 equally spaced nodes u_j = j / K, with z_j = G_θ⁻¹(u_j) by vectorised bisection (60 steps; the end nodes at 1e-300 and 1 - 1e-16); the cumulative integral by the trapezoid rule; H rescaled at every step with the log scale factors summed, as the existing quadrature. With ties: the existing tie recursion over tie groups on the same u grid, with ΔF_c = F_c(z(u)) - F_c(z(a)) of the class CDFs and the existing log-scale rules for ΔF. On this scale the integrands are polynomials of degree below N at θ = (0, 1) (r ≡ 1, H_k = u^(k-1) / (k-1)!) and bounded smooth functions elsewhere, whatever σ is.
 
-Measured (prototype `bm-proto/quad2.R`, tie-free 10:10): at δ = 0, σ = 1 the log likelihood was -42.335581 at K = 4,000 against the exact -log(20!) = -42.335616. Second-order convergence: at (δ, σ) = (1.2, 2.5) the log likelihood changed by 1.8e-4, 4.5e-5 and 1.1e-5 from K = 1,000 to 2,000, 4,000 and 8,000; at (1.2, 0.2) by 1.5e-3, 3.6e-4 and 9.1e-5. Richardson extrapolation from K and 2K takes the error below 1e-6. Against an independent Monte Carlo of the probability of one fixed order (N = 6, 2 x 10^6 draws of the latent values): 2.89974e-3 against 2.90049e-3 (SE 6.3e-6). One evaluation took 0.12 s at N = 20 and K = 4,000, mostly in the bisection.
+Measured (with a prototype not in the repository, tie-free 10:10): at δ = 0, σ = 1 the log likelihood was -42.335581 at K = 4,000 against the exact -log(20!) = -42.335616. Second-order convergence: at (δ, σ) = (1.2, 2.5) the log likelihood changed by 1.8e-4, 4.5e-5 and 1.1e-5 from K = 1,000 to 2,000, 4,000 and 8,000; at (1.2, 0.2) by 1.5e-3, 3.6e-4 and 9.1e-5. Richardson extrapolation from K and 2K takes the error below 1e-6. Against an independent Monte Carlo of the probability of one fixed order (N = 6, 2 x 10^6 draws of the latent values): 2.89974e-3 against 2.90049e-3 (SE 6.3e-6). One evaluation took 0.12 s at N = 20 and K = 4,000, mostly in the bisection.
 
 Outer integral over (δ, ϑ). Both priors are integrated on their CDF scales: v, the Cauchy(0, r) CDF of δ, and ϑ itself, which is uniform under Beta(1, 1). The posterior is then proportional to L(δ(v), ϑ) on the unit square; no prior density enters and nothing is cut, because v and ϑ cover (0, 1) and L is bounded (L ≤ 1, and without ties L ≤ 1 / (m! n!)). Gauss-Legendre on (0, 1) in each direction, 64 x 64 nodes; the posterior CDFs of b and δ at the module's quantiles by the same rule on the sub-intervals. As built: the marginal posterior densities of ϑ and of v at the 64 nodes are interpolated by the Legendre polynomial through them and integrated exactly, which is the polynomial the Gauss-Legendre rule integrates, so no new likelihood evaluations are needed per quantile; the exact quantiles are the roots of these CDFs, and the convergence check below covers the interpolation too. L has finite limits at the edges of the square (σ → 0 or ∞, |δ| → ∞); convergence is checked numerically (below).
 
@@ -1191,7 +1191,7 @@ ROCnReg 1.0-9 (source: the CRAN mirror github.com/cran/ROCnReg, commit 9afa291b8
 
 - Decision of 2026-12-03: replace the Bayesian bootstrap slope with this model (a latent normal rank model with unequal variances, b = 1/σ with a prior and a posterior).
 
-Statistical decisions, under the rule for statistical decisions (two independent expert reviews; where they differ, the literature step), as recorded in the coordinator's decision note of 2026-12-03:
+Statistical decisions, under the rule for statistical decisions (two independent expert reviews; where they differ, the literature step) (2026-12-03; the expert reviews are kept outside the repository):
 
 - **Q1** (both experts agree; convention): the Cauchy prior goes on δ = μ/√((1+σ²)/2), the d_a of signal detection theory (Simpson and Fitter 1973; Macmillan and Creelman, *Detection Theory*, ch. 3). The AUC is then Φ(δ/√2) for every σ, the model nests the main model at σ = 1, and swapping the classes leaves the posterior unchanged. The pooled SD uses equal weights, not RoBTT's sample-size weights.
 - **Q2** (both experts agree; JASP convention): the variance share ϑ ~ Beta(1, 1), the default of JASP's Robust T-Tests (RoBTT 1.3.1, `prior_rho`; jaspRobustTTests 94118c3 inst/qml/common/ModelAveragedTTestPriors.qml:63). It is symmetric in b and 1/b and proper, so the posterior is proper under separation. Its prior 95% interval for b is 0.160 to 6.245.

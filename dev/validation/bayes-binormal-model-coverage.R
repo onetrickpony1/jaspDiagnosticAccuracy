@@ -1,8 +1,8 @@
 # Coverage at fixed b of the binormal model with unequal variances (dev/interface.md, "Assumption checks (opt-in)",
 # "Coverage at fixed b").
 #
-# Data, as the old slope's run (dev/validation/bayes-binormal-coverage.R on the branch of the ROC-GLM slope, the same
-# grid, setting ids and seeds, so the data sets are the same): controls N(0, 1), cases N(a / b, 1 / b^2), b = 0.5,
+# Data, as the run of the replaced ROC-GLM slope (its script is not in the repository; the same grid, setting ids and
+# seeds, so the data sets are the same; its results are kept for the record in the old... columns of the CSV): controls N(0, 1), cases N(a / b, 1 / b^2), b = 0.5,
 # 0.75, 1, 1.5, the binormal AUC 0.6, 0.75 or 0.9; continuous, and cut into 5 categories at the controls' quintiles;
 # (m, n) = (10, 10), (30, 30), (10, 40), (50, 200), (100, 100), (300, 300). samples = 500 per chain (S = 2,000), the
 # module's sampler, prior width 0.707, vartheta ~ Beta(1, 1) (fixed in the spec before this run).

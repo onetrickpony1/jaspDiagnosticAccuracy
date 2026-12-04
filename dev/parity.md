@@ -46,13 +46,13 @@ The module uses pROC 1.19.0.1, the version inside JASP 0.99.0. CRAN now has 1.19
 6. Binormal (smoothed) ROC (Stata `rocfit`, SAS, NCSS, jamovi, pROC, ROCit). #13.
 7. Precision-recall curve (SPSS, MedCalc, SAS, jamovi, precrec, PRROC). #18.
 8. Sample size for an AUC study (MedCalc, NCSS/PASS, jamovi, pROC). #16.
-9. A cost and prevalence based cut-off criterion (MedCalc, SAS, NCSS, jamovi, OptimalCutpoints, pROC `best.weights`, ThresholdROC; Analyse-it's reference page gives a cost-only slope). Roadmap 0.4.0.
-10. A plot of the marker values by class, with the cut-off (MedCalc's interactive dot diagram, jamovi, cutpointr). Roadmap 0.4.0.
-11. Predictive values across prevalence, as a plot (MedCalc, jamovi). Roadmap 0.4.0.
-12. Comparing two tests' sensitivity and specificity at their cut-offs (jamovi and DTComPair by McNemar; Analyse-it by a score Z test). Roadmap 0.6.0.
-13. Equivalence and non-inferiority tests for two AUCs (NCSS, Analyse-it). Roadmap 0.6.0.
+9. A cost and prevalence based cut-off criterion (MedCalc, SAS, NCSS, jamovi, OptimalCutpoints, pROC `best.weights`, ThresholdROC; Analyse-it's reference page gives a cost-only slope). Roadmap 0.4.0, #32.
+10. A plot of the marker values by class, with the cut-off (MedCalc's interactive dot diagram, jamovi, cutpointr). Roadmap 0.4.0, #33.
+11. Predictive values across prevalence, as a plot (MedCalc, jamovi). Roadmap 0.4.0, #34.
+12. Comparing two tests' sensitivity and specificity at their cut-offs (jamovi and DTComPair by McNemar; Analyse-it by a score Z test). Roadmap 0.6.0, #36.
+13. Equivalence and non-inferiority tests for two AUCs (NCSS, Analyse-it). Roadmap 0.6.0, #37.
 
-The diagnostic odds ratio (roadmap 0.3.0) and a Hanley and McNeil SE option (roadmap 0.5.0) are smaller gaps; see "Gaps added to the roadmap" below.
+The diagnostic odds ratio (roadmap 0.3.0, #31) and a Hanley and McNeil SE option (roadmap 0.5.0, #35) are smaller gaps; see "Gaps added to the roadmap" below.
 
 ## Feature matrix
 
@@ -64,7 +64,7 @@ Key: **Yes**; **Part** (partly, see the note); **No** (the manual lists the full
 |---|---|---|---|---|---|---|---|
 | Empirical ROC curve and AUC | Yes | Yes | Yes (pROC and others) | Yes | Yes `roctab` | Yes | Yes |
 | DeLong SE | Yes (Cl.) | Part: paired design only (note 1) | Yes pROC | Yes (recommended) | Yes (default) | Yes | Yes |
-| Hanley and McNeil (1982) SE | No | Yes (default, `DISTRIBUTION=FREE`) | Yes ROCit (default), MKmisc; not pROC | Yes | Yes `hanley` | n.f. | n.f. |
+| Hanley and McNeil (1982) SE | No (#35) | Yes (default, `DISTRIBUTION=FREE`) | Yes ROCit (default), MKmisc; not pROC | Yes | Yes `hanley` | n.f. | n.f. |
 | Exact binomial or other SE or CI | No | No | Yes auRoc (Newcombe, jackknife and others) | Yes exact binomial | Yes `binomial`, `bamber` | No (Wald only) | n.f. |
 | Logit-scale CI | Yes (Cl.) | No | Yes ROCit; not pROC | n.f. | n.f. | No | Yes (default) |
 | Bootstrap CI | Yes (Cl.: percentile, stratified) | No | Yes pROC, fbroc, ROCit | Yes (BCa) | Yes `rocreg` | n.f. | Yes |
@@ -85,7 +85,7 @@ Key: **Yes**; **Part** (partly, see the note); **No** (the manual lists the full
 | Closest to (0, 1) | Yes | No | Yes | n.f. | Part: SSC `cutpt` | Yes `DIST01` | Yes |
 | Fixed sensitivity or specificity | Yes | No | Yes | Yes (with BCa CI) | Part: `rocreg roc()`, `invroc()` | n.f. | Yes |
 | Threshold typed by the user | Yes | No (note 2) | Yes | Part: dot diagram, 2x2 | Part: a probability cut-off after `logistic` (`estat classification, cutoff()`) | Part: a probability cut-off (`CTABLE PPROB=`) | Yes |
-| Cost and prevalence weighted | No | No | Yes pROC `best.weights`, OptimalCutpoints, ThresholdROC | Yes | n.f. | Yes `OPTIMAL=COST`, `PEVENT=` | Yes |
+| Cost and prevalence weighted | No (#32) | No | Yes pROC `best.weights`, OptimalCutpoints, ThresholdROC | Yes | n.f. | Yes `OPTIMAL=COST`, `PEVENT=` | Yes |
 | Other criteria | No | No | Yes (OptimalCutpoints over 30, cutpointr any metric) | n.f. | Part: `cutpt` (Liu) | Yes (MCC, F, accuracy, others) | Yes (cutpointr metrics) |
 | One threshold criterion per marker | No (#7) | not checked | not checked | not checked | not checked | not checked | not checked |
 | CI for the best threshold or Youden's J | Part: Bay. ("optimal"); Cl. no (#11) | No | Yes cutpointr, ThresholdROC, ROCnReg, pROC `ci.coords` | Yes (BCa) | Part: `cutpt` with bootstrap | n.f. | Part |
@@ -101,10 +101,10 @@ Key: **Yes**; **Part** (partly, see the note); **No** (the manual lists the full
 | CI for PPV, NPV | Part: Bay. only; Cl. #11 | No | Yes | Yes (logit) | n.f. | n.f. | Yes |
 | LR+, LR- | Yes (Cl. no CI, #11; Bay. credible interval) | No | Yes (with CI: epiR, OptimalCutpoints) | Yes (log CI) | Yes (no CI) | n.f. | Yes (log CI) |
 | Accuracy, Youden's J | Yes (Cl.; Bay. J only) | Part: J only | Yes | Yes | Part: % correct only (`estat classification`) | Yes | Yes |
-| Diagnostic odds ratio | No | Part: by hand in Crosstabs | Yes epiR, OptimalCutpoints | n.f. | n.f. | n.f. | Yes |
+| Diagnostic odds ratio | No (#31) | Part: by hand in Crosstabs | Yes epiR, OptimalCutpoints | n.f. | n.f. | n.f. | Yes |
 | 2x2 table at the cut-off | No (roadmap 0.3.0) | Part: by hand in Crosstabs | Yes | Yes | Yes `estat classification` | Yes `CTABLE` | Yes |
 | Table of every threshold | Yes (Cl.) | Yes | Yes | Yes | Yes `roctab, detail` | Yes `OUTROC=` | Yes |
-| Predictive values across prevalence | No | No | Part: DTComPair `pv.prev` (no plot) | Yes (plot) | n.f. | n.f. | Yes (plot) |
+| Predictive values across prevalence | No (#34) | No | Part: DTComPair `pv.prev` (no plot) | Yes (plot) | n.f. | n.f. | Yes (plot) |
 
 ### Comparing ROC curves
 
@@ -116,8 +116,8 @@ Key: **Yes**; **Part** (partly, see the note); **No** (the manual lists the full
 | Venkatraman test | No (#15) | No | Yes pROC, nsROC | n.f. | n.f. | n.f. | Yes |
 | Independent groups | No (#14) | Yes `/DESIGN GROUP=` | Yes pROC, nsROC | Yes | Yes `roccomp, by()` | n.f. | n.f. |
 | Adjustment for several comparisons | Yes (Cl.: Holm) | No | Part: cutpointr `boot_test`; pROC by hand | n.f. | Yes `rocgold` (Bonferroni, Šidák) | n.f. | n.f. |
-| Two tests' sensitivity and specificity (McNemar) | No | Part: by hand | Yes DTComPair | n.f. | n.f. | n.f. | Yes |
-| Equivalence or non-inferiority of AUCs | No | No | n.f. | n.f. | n.f. | n.f. | No |
+| Two tests' sensitivity and specificity (McNemar) | No (#36) | Part: by hand | Yes DTComPair | n.f. | n.f. | n.f. | Yes |
+| Equivalence or non-inferiority of AUCs | No (#37) | No | n.f. | n.f. | n.f. | n.f. | No |
 
 ### Plots
 
@@ -127,7 +127,7 @@ Key: **Yes**; **Part** (partly, see the note); **No** (the manual lists the full
 | Best cut-off marked | Yes | No | Yes | Yes | n.f. | Yes | Yes |
 | Band on the ROC curve | Part: Bay. model band; Cl. #17 | No | Yes pROC, ROCit, nsROC (simultaneous) | Yes | Yes `rocplot, confband` | n.f. | Yes |
 | Sensitivity and specificity by threshold | Yes (Cl.) | No | Yes cutpointr, ROCR | Yes | Part: `lsens` after `logistic` | n.f. | Yes |
-| Marker values by class (dot plot) | No | No | Yes cutpointr `plot_x`; nsROC density only | Yes (interactive) | n.f. | n.f. | Yes |
+| Marker values by class (dot plot) | No (#33) | No | Yes cutpointr `plot_x`; nsROC density only | Yes (interactive) | n.f. | n.f. | Yes |
 | Precision-recall curve | No (#18) | Yes | Yes precrec, PRROC | Yes (with comparison) | n.f. | Yes `PLOTS=PR` | Yes |
 | Prior and posterior, Bayes factor robustness | Yes (Bay.) | No | n.f. | No | n.f. | n.f. | No |
 
