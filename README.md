@@ -19,6 +19,8 @@
 
 Branches: `main` holds the released version. `dev` is where new features and fixes land first, including ones that are still being checked. Install from `main` or the releases page unless you want to try something early.
 
+What comes next: [`ROADMAP.md`](ROADMAP.md) lists the planned releases, from intervals and STARD reporting to cut-off tools and comparing tests, with the [issue](https://github.com/onetrickpony1/jaspDiagnosticAccuracy/issues) for each feature. Suggestions are welcome as issues.
+
 An ROC curve shows how well a test score separates two groups, for example patients with and without a disease. The score can be a lab value, a rating or a risk score. In this module the score is called a marker.
 
 The analysis answers questions such as:
@@ -103,10 +105,10 @@ Footnotes are few. The AUC table gives the positive level and the direction. Und
 
 It is in the module's menu under Bayesian. It uses the latent normal model of JASP's Bayesian Mann-Whitney test (van Doorn, Ly, Marsman and Wagenmakers, 2020), with the AUC as a function of the effect size δ and a Cauchy prior on δ whose width you set.
 
-- **AUC table** (default): per marker, the Bayes factor for AUC = 0.5 against the alternative (two-sided or one-sided) with its error, the posterior median of the AUC with its credible interval, and R-hat; the Monte Carlo error as an option.
+- **AUC table** (default): per marker, the Bayes factor for AUC = 0.5 against the alternative (two-sided or one-sided) with its error, the posterior median of the AUC with its credible interval, and R-hat (Vehtari et al., 2021); the Monte Carlo error as an option.
 - **Plots** (off by default): the prior and posterior of δ with an AUC axis, a Bayes factor robustness check over prior widths, and the ROC curve.
 - **AUC without a distributional model (Bayesian bootstrap)**, **Compare markers (Bayesian bootstrap)** and **Cut-off table** (off by default).
-- **Assumption checks** (off by default): a binormal slope table with the posterior median, credible interval and R-hat of the slope b, from a latent normal model in which cases and controls may have unequal variances, and a binormal plot of each marker's operating points on normal quantile axes with that model's curve and an optional posterior predictive band.
+- **Assumption checks** (off by default): a binormal slope table with the posterior median, credible interval and R-hat of the slope b, from a latent normal model in which cases and controls may have unequal variances (the binormal model; Dorfman and Alf, 1969), and a binormal plot of each marker's operating points on normal quantile axes with that model's curve and an optional posterior predictive band.
 
 The specification and its decisions are in `dev/interface.md` (from "Bayesian ROC Curve"), and the validation in `dev/validation/README.md`.
 
@@ -204,6 +206,20 @@ The tests in `tests/testthat/test-rocCurve.R` run the analysis on the same data 
 
 The Hanley & McNeil standard error (0.032) uses their own formula, so the module's DeLong standard error (0.0307) is not expected to equal it.
 
+### Bayesian ROC Curve (experimental)
+
+The Bayesian analysis is checked against references worked out without the module's code. The scripts, the data and every number are in `dev/validation/README.md`, from "Bayesian ROC Curve".
+
+| What was checked | Against | Result |
+|---|---|---|
+| Bayes factors, posterior quantiles of δ and the AUC, and the robustness curve | an exact calculation of the rank likelihood by quadrature (`bayes-exact.R`), itself checked against closed forms (N = 2, one case), the sum over all orders, and brute-force Monte Carlo | all 422 gates of the run of 2 December 2026 passed |
+| Bayesian bootstrap of the AUC and the paired comparison | the exact posterior mean and variance, a brute-force sum, a per-draw loop, and ROCnReg's Bayesian bootstrap | all 169 gates passed, most to 1e-12 |
+| Cut-off table: the chosen threshold, sensitivity, specificity, PPV, NPV, likelihood ratios and J | a loop over every threshold, ROCnReg, and the exact Beta posteriors by `qbeta` and numerical integration | all 565 gates of the final run passed |
+| Binormal slope b and δ of the unequal-variance model | a quadrature of the exact posterior, 7 data sets, 20 seeds each | on 6 data sets all 720 estimates within 4 Monte Carlo standard errors; the 7th, with perfectly separated classes, misses, so the note there says the interval is approximate |
+| Coverage of the 95% credible interval of b | 24 simulated settings with 100 or 300 per group, 2,000 data sets each | 94.1% to 95.9%, 95.0% pooled |
+
+More checks (simulation-based calibration, a comparison with Stan, running times) run before the release.
+
 ## Known differences from pROC
 
 - **Tied cut-offs.** When several thresholds are exactly equally good, the cut-off table lists all of them. pROC's `coords(x = "best")` compares the criterion as floating-point numbers and can miss a tie. An example uses the Youden index, with lower values positive. The cases are 1 3 3 5 7 1 2 6 2 7 1 6. The controls are 4 2 8 8 5 1 2 2 7 5 5 3. The module lists 1.5, 3.5 and 7.5; pROC lists only 3.5 and 7.5. At all three thresholds 14 of the 24 cases are classed correctly. No threshold does better, so the three are tied and the module is right.
@@ -213,10 +229,12 @@ The Hanley & McNeil standard error (0.032) uses their own formula, so the module
 
 - Clopper, C. J., & Pearson, E. S. (1934). The use of confidence or fiducial limits illustrated in the case of the binomial. *Biometrika, 26*(4), 404-413. https://doi.org/10.1093/biomet/26.4.404
 - DeLong, E. R., DeLong, D. M., & Clarke-Pearson, D. L. (1988). Comparing the areas under two or more correlated receiver operating characteristic curves: A nonparametric approach. *Biometrics, 44*(3), 837-845. https://doi.org/10.2307/2531595
+- Dorfman, D. D., & Alf, E. (1969). Maximum-likelihood estimation of parameters of signal-detection theory and determination of confidence intervals: Rating-method data. *Journal of Mathematical Psychology, 6*(3), 487-496. https://doi.org/10.1016/0022-2496(69)90019-4
 - Hanley, J. A., & McNeil, B. J. (1982). The meaning and use of the area under a receiver operating characteristic (ROC) curve. *Radiology, 143*(1), 29-36. https://doi.org/10.1148/radiology.143.1.7063747
 - Robin, X., Turck, N., Hainard, A., Tiberti, N., Lisacek, F., Sanchez, J.-C., & Müller, M. (2011). pROC: An open-source package for R and S+ to analyze and compare ROC curves. *BMC Bioinformatics, 12*, 77. https://doi.org/10.1186/1471-2105-12-77
 - Turck, N., Vutskits, L., Sanchez-Pena, P., Robin, X., Hainard, A., Gex-Fabry, M., Fouda, C., Bassem, H., Mueller, M., Lisacek, F., Puybasset, L., & Sanchez, J.-C. (2010). A multiparameter panel method for outcome prediction following aneurysmal subarachnoid hemorrhage. *Intensive Care Medicine, 36*(1), 107-115. https://doi.org/10.1007/s00134-009-1641-y
 - van Doorn, J., Ly, A., Marsman, M., & Wagenmakers, E.-J. (2020). Bayesian rank-based hypothesis testing for the rank sum test, the signed rank test, and Spearman's ρ. *Journal of Applied Statistics, 47*(16), 2984-3006. https://doi.org/10.1080/02664763.2019.1709053
+- Vehtari, A., Gelman, A., Simpson, D., Carpenter, B., & Bürkner, P.-C. (2021). Rank-normalization, folding, and localization: An improved R-hat for assessing convergence of MCMC. *Bayesian Analysis, 16*(2), 667-718. https://doi.org/10.1214/20-BA1221
 - Youden, W. J. (1950). Index for rating diagnostic tests. *Cancer, 3*(1), 32-35. https://doi.org/10.1002/1097-0142(1950)3:1<32::AID-CNCR2820030106>3.0.CO;2-3
 
 ## Licence
