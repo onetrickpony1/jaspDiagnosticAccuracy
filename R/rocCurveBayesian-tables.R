@@ -94,8 +94,8 @@
   table <- createJaspTable(title = gettext("Bayes Factor and Posterior AUC"))
   table$dependOn(c(.rocBayesModelDependencies(options), "alternative", "bayesFactorType", "ciLevel",
                    "monteCarloError", "bfRobustnessPlot", "priorAndPosteriorPlot", "priorAndPosteriorPlotCiLevel",
-                   # Assumption checks: the band note.
-                   "binormalPlot", "binormalPlotBand", "binormalPlotBandLevel"))
+                   # Assumption checks: the band note and, with only the plot on, the samples note.
+                   "binormalPlot", "binormalPlotBand", "binormalPlotBandLevel", "binormalSlopeTable"))
   table$position <- 1
   table$addCitation("van Doorn, J., Ly, A., Marsman, M., & Wagenmakers, E.-J. (2020). Bayesian rank-based hypothesis testing for the rank sum test, the signed rank test, and Spearman's \u03c1. Journal of Applied Statistics, 47(16), 2984-3006.")
 
@@ -180,9 +180,22 @@
         }
       }
 
-      # Assumption checks: the band of the binormal plot rests on few posterior draws.
-      if (.rocBayesBinormalBandFew(options))
-        addNote(.rocBayesBinormalBandText(label, options[["binormalPlotBandLevel"]]), "marker", marker)
+      # Assumption checks: the band of the binormal plot rests on few posterior draws. Only when it would at the
+      # user's samples is the binormal model fetched, to count the draws of an extended run (decision T1).
+      if (.rocBayesBinormalBandFew(options)) {
+        bnModel <- .rocBayesBinormalModelState(jaspResults, options)[[marker]]
+        bnSamples <- if (is.null(bnModel$problem) && !is.null(bnModel$samples)) bnModel$samples else options[["samples"]]
+        if (.rocBayesBinormalBandFew(options, bnSamples))
+          addNote(.rocBayesBinormalBandText(label, options[["binormalPlotBandLevel"]]), "marker", marker)
+      }
+
+      # Assumption checks, decision T1: with the binormal plot on and the slope table off, the samples note of an
+      # extended binormal run goes here, where the plot's band note goes (the plot carries no notes).
+      if (isTRUE(options[["binormalPlot"]]) && !isTRUE(options[["binormalSlopeTable"]])) {
+        bnModel <- .rocBayesBinormalModelState(jaspResults, options)[[marker]]
+        if (is.null(bnModel$problem) && isTRUE(bnModel$extended))
+          addNote(.rocBayesBinormalSamplesText(label, bnModel$samples, bnModel$nChains, bnModel$heavyTies), "marker", marker)
+      }
     }
 
     # The classical marker notes: a marker without a curve, infinite values and rows left out.
@@ -255,18 +268,18 @@
     casesHigh <- identical(row$separationNote, "upper") != identical(direction, "lower")
     if (identical(row$separationNote, "upper")) {
       if (casesHigh)
-        text <- gettextf("%1$s: no case value lies below a control value, so the data give no upper bound for \u03b4; the upper limit follows the prior. %2$s",
-                         label, .rocBayesSeparationCaveat())
+        text <- gettextf("%1$s: no case value lies below a control value, so the data give no upper bound for \u03b4. %2$s",
+                         label, .rocBayesSeparationCaveat("upper"))
       else
-        text <- gettextf("%1$s: no case value lies above a control value, so the data give no upper bound for \u03b4; the upper limit follows the prior. %2$s",
-                         label, .rocBayesSeparationCaveat())
+        text <- gettextf("%1$s: no case value lies above a control value, so the data give no upper bound for \u03b4. %2$s",
+                         label, .rocBayesSeparationCaveat("upper"))
     } else {
       if (casesHigh)
-        text <- gettextf("%1$s: no case value lies below a control value, so the data give no lower bound for \u03b4; the lower limit follows the prior. %2$s",
-                         label, .rocBayesSeparationCaveat())
+        text <- gettextf("%1$s: no case value lies below a control value, so the data give no lower bound for \u03b4. %2$s",
+                         label, .rocBayesSeparationCaveat("lower"))
       else
-        text <- gettextf("%1$s: no case value lies above a control value, so the data give no lower bound for \u03b4; the lower limit follows the prior. %2$s",
-                         label, .rocBayesSeparationCaveat())
+        text <- gettextf("%1$s: no case value lies above a control value, so the data give no lower bound for \u03b4. %2$s",
+                         label, .rocBayesSeparationCaveat("lower"))
     }
     addNote(text, "marker", marker)
   }

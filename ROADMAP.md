@@ -36,8 +36,8 @@ A second analysis, based on the latent normal model of JASP's Bayesian Mann-Whit
 
 **Hardening** covers:
 - **Edge cases:** very large data sets, constant markers, missing values, and the speed of each part.
-- **Heavy ties:** on data that is almost all ties, the default number of samples is not enough. The convergence note flags it. The aim is a better sampler setting, or a clear note.
-- **Separated data:** when no case lies on the wrong side of any control, the effect size mixes slowly in its tail, and its upper credible limit is approximate. The note says so. A sampler move for that tail is to be tried. Whether the lower limit is affected is to be checked before the help page describes it.
+- **Heavy ties:** on data that is almost all ties, the binormal model (the slope table) mixes slowly; the main table is not affected. Done on the hardening branch: the binormal model now runs longer, up to 4 times the samples, when its notes would show, and says so in a note.
+- **Separated data:** when no case lies on the wrong side of any control, the effect size mixed slowly in its tail. Done on the hardening branch: the sampler adds an extra move in that case. The limit on that side still follows the prior's tail, so the note says that it and its Monte Carlo error may be approximate. The other limit and the median are not affected.
 - **Validation still to run:** simulation-based calibration of the binormal model, its coverage with small samples and with rating categories, and running times. These are reported; they do not hold back `dev`.
 
 **Classical items in this release:**

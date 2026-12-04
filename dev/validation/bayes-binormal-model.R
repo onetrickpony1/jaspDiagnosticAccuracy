@@ -336,14 +336,15 @@ if ("quad" %in% rows) {
   gate(all(abs(m$z) < 4), sprintf("quadrature gate: every estimate within 4 reported MCSE (%d of %d)", sum(abs(m$z) < 4), nrow(m)))
   gate(all(out$rms >= 0.52 & out$rms <= 1.54), sprintf("MCSE calibration: RMS of (estimate - exact) / MCSE in [0.52, 1.54] for every quantile and data set (range %.3f to %.3f; %d of %d inside)",
                                                        min(out$rms), max(out$rms), sum(out$rms >= 0.52 & out$rms <= 1.54), nrow(out)))
-  # Decision 10 of the binormal build: the separated data set is a known failure; the gate without it, for information.
+  # The separated data set was a known failure (decision 10 of the binormal build) until decision S1 put the
+  # interweaving move on under separation; the gate without it, for information.
   keep <- m$data != "sep10x10"
   okOut <- out[out$data != "sep10x10", ]
-  cat(sprintf("info without sep10x10 (decision 10): %d of %d within 4 MCSE; RMS range %.3f to %.3f, %d of %d inside %s\n",
+  cat(sprintf("info without sep10x10: %d of %d within 4 MCSE; RMS range %.3f to %.3f, %d of %d inside %s\n",
               sum(abs(m$z[keep]) < 4), sum(keep), min(okOut$rms), max(okOut$rms),
               sum(okOut$rms >= 0.52 & okOut$rms <= 1.54), nrow(okOut), stamp()))
   cat(sprintf("MCSE calibration, pooled over all %d ratios: RMS %.3f\n", nrow(m), sqrt(mean(m$z^2))))
-  cat("RMS per cell (decision 10: sep10x10 is a known failure):\n")
+  cat("RMS per cell:\n")
   print(reshape(out[, c("data", "quantity", "level", "rms")], idvar = c("data", "quantity"), timevar = "level", direction = "wide"), digits = 3, row.names = FALSE)
 
   # The reference's precision (decision 12): |fine - coarse| <= 0.1 x the smallest reported MCSE per data set and quantile.
@@ -370,6 +371,12 @@ if ("quad" %in% rows) {
 # the minimum ESS is below 99, run again with samples x 99 / ESS (rounded up) and repeat. The run starts at
 # samples = 500 per chain.
 if ("sbc" %in% rows) {
+  # Report-only (hardening). Per replication: the ranks of log b and delta among 99 equally spaced draws (the fit run
+  # longer until the minimum quantile ESS of both is at least 99, samples per chain capped at 25,000), whether the
+  # data are perfectly separated (.rocBayesSeparation), the samples per chain used and the seconds. A replication with
+  # a constant marker is dropped (a rejection on the data alone keeps the ranks uniform) and counted. Per setting: the
+  # chi-square on 10 bins (p > 0.001, the row's expectation) and the ECDF test of Saeilynoja, Buerkner and Vehtari
+  # (2022), as in bayes-phase2.R; then pooled over the settings, separately for separated and other replications.
   r <- 0.707
   settings <- list(c(10, 10), c(5, 30), c(10, 40), c(30, 30), c(100, 100), c(30, 30, 5))
   nRep <- as.integer(Sys.getenv("BNMODEL_SBC_REPS", "1000"))
@@ -388,9 +395,13 @@ if ("sbc" %in% rows) {
       cases <- findInterval(cases, cuts)
       controls <- findInterval(controls, cuts)
     }
-    if (is.null(ns$.rocBayesProblem(cases, controls)) == FALSE) return(NULL)
+    if (!is.null(ns$.rocBayesProblem(cases, controls)))
+      return(c(rankLogB = NA, rankDelta = NA, runs = NA, minEss = NA, samples = NA, sep = NA, seconds = NA, dropped = 1,
+               delta = delta, logB = -log(sigma)))
+    sep <- ns$.rocBayesSeparation(cases, controls) != "none"
     samples <- 500L
     runs <- 0L
+    tm <- proc.time()[[3]]
     repeat {
       runs <- runs + 1L
       set.seed(8e6 + 1e4 * k + rep + 1e5 * runs)
@@ -404,8 +415,40 @@ if ("sbc" %in% rows) {
     }
     idx <- round(seq(1, S, length.out = 99))
     c(rankLogB = sum(lb[idx] < log(1 / sigma)), rankDelta = sum(fit$delta[idx] < delta), runs = runs,
-      minEss = min(ess), samples = samples)
+      minEss = min(ess), samples = samples, sep = sep, seconds = (proc.time()[[3]] - tm), dropped = 0, delta = delta,
+      logB = -log(sigma))
   }
+  L <- 99L
+  ecdfGamma <- function(rk, nR) {
+    cnt <- vapply(0:(L - 1), function(j) sum(rk <= j), numeric(1))
+    p <- (1:L) / (L + 1)
+    min(2 * pmin(stats::pbinom(cnt, nR, p), 1 - stats::pbinom(cnt - 1, nR, p)))
+  }
+  nullCache <- list()
+  ecdfP <- function(rk) {
+    nR <- length(rk)
+    key <- as.character(nR)
+    if (is.null(nullCache[[key]])) {
+      set.seed(2026120400 + nR)
+      nullCache[[key]] <<- vapply(1:20000, function(b) ecdfGamma(sample.int(L + 1, nR, TRUE) - 1L, nR), numeric(1))
+    }
+    mean(nullCache[[key]] <= ecdfGamma(rk, nR))
+  }
+  rankSummary <- function(x, label) {
+    do.call(rbind, lapply(c("rankLogB", "rankDelta"), function(q) {
+      rk <- x[, q]
+      bins <- tabulate(floor(rk / 10) + 1, 10)
+      pChi <- if (length(rk) >= 50) stats::chisq.test(bins, p = rep(0.1, 10))$p.value else NA
+      pE <- if (length(rk) >= 50) ecdfP(rk) else NA
+      ends <- (bins[1] + bins[10]) / 2 / mean(bins[4:7])
+      cat(sprintf("%s SBC %s %s: n = %d, chi-square p = %.3g, ECDF p = %.3g, end/middle %.2f (bins %s) %s\n",
+                  if (is.na(pChi)) "INFO" else if (pChi > 0.001) "OK  " else "LOW ", label, q, length(rk), pChi, pE, ends,
+                  paste(bins, collapse = " "), stamp()))
+      data.frame(subset = label, quantity = q, n = length(rk), chisqP = pChi, ecdfP = pE, endsOverMiddle = ends,
+                 t(setNames(bins, paste0("bin", 1:10))))
+    }))
+  }
+  all <- list()
   res <- list()
   for (k in seq_along(settings)) {
     blocks <- split(seq_len(nRep), ceiling(seq_len(nRep) / 100))
@@ -415,17 +458,27 @@ if ("sbc" %in% rows) {
     x <- do.call(rbind, parts)
     label <- paste(settings[[k]][1:2], collapse = ":")
     if (length(settings[[k]]) == 3) label <- paste(label, "5 categories")
-    for (q in c("rankLogB", "rankDelta")) {
-      bins <- tabulate(floor(x[, q] / 10) + 1, 10)
-      p <- stats::chisq.test(bins, p = rep(0.1, 10))$p.value
-      gate(p > 0.001, sprintf("SBC %s %s: chi-square on 10 bins p = %.3g (counts %s); longer runs needed in %.1f%%",
-                              label, q, p, paste(bins, collapse = " "), 100 * mean(x[, "runs"] > 1)))
+    all[[k]] <- data.frame(setting = label, x)
+    x <- x[x[, "dropped"] == 0, , drop = FALSE]
+    cat(sprintf("SBC %s: %d fits, %d dropped (constant marker), %.1f%% separated, longer runs in %.1f%%, at the cap %d, median %.1f s per fit\n",
+                label, nrow(x), nRep - nrow(x), 100 * mean(x[, "sep"]), 100 * mean(x[, "runs"] > 1),
+                sum(x[, "samples"] >= 25000 & x[, "minEss"] < 99), stats::median(x[, "seconds"])))
+    s <- rankSummary(x, label)
+    s$fits <- nrow(x); s$dropped <- nRep - nrow(x); s$separated <- mean(x[, "sep"]); s$longer <- mean(x[, "runs"] > 1)
+    s$capped <- sum(x[, "samples"] >= 25000 & x[, "minEss"] < 99)
+    res[[length(res) + 1]] <- s
+    if (any(x[, "sep"] == 0)) {
+      s2 <- rankSummary(x[x[, "sep"] == 0, , drop = FALSE], paste(label, "not separated"))
+      res[[length(res) + 1]] <- s2
     }
-    res[[k]] <- data.frame(setting = label, reps = nrow(x), longer = mean(x[, "runs"] > 1),
-                           pLogB = stats::chisq.test(tabulate(floor(x[, "rankLogB"] / 10) + 1, 10))$p.value,
-                           pDelta = stats::chisq.test(tabulate(floor(x[, "rankDelta"] / 10) + 1, 10))$p.value)
   }
-  utils::write.csv(do.call(rbind, res), "dev/validation/bayes-binormal-model-sbc.csv", row.names = FALSE)
+  allX <- do.call(rbind, all)
+  allX <- allX[allX$dropped == 0, ]
+  utils::write.csv(do.call(rbind, all), file.path(cacheDir, "sbc-replications.csv"), row.names = FALSE)
+  res[[length(res) + 1]] <- rankSummary(as.matrix(allX[allX$sep == 0, c("rankLogB", "rankDelta")]), "pooled, not separated")
+  res[[length(res) + 1]] <- rankSummary(as.matrix(allX[allX$sep == 1, c("rankLogB", "rankDelta")]), "pooled, separated")
+  out <- do.call(rbind, lapply(res, function(d) { for (v in c("fits", "dropped", "separated", "longer", "capped")) if (is.null(d[[v]])) d[[v]] <- NA; d }))
+  utils::write.csv(out, "dev/validation/bayes-binormal-model-sbc.csv", row.names = FALSE)
 }
 
 # ---------------------------------------------------------------------------------------------------- moves
@@ -498,16 +551,26 @@ if ("tailshare" %in% rows) {
 
 # ---------------------------------------------------------------------------------------------------- run time
 if ("runtime" %in% rows) {
+  # Report-only (hardening). Binormal data, AUC 0.75, b = 0.8, equal classes; the model fit at default samples and the
+  # slope table's summary, one process; median of 3 runs up to N = 10,000, one run at 100,000. The 1-minute load
+  # average is recorded beside each run, since other work may share the PC.
   out <- list()
+  loadAvg <- function() as.numeric(strsplit(readLines("/proc/loadavg"), " ")[[1]][1])
   for (N in c(100, 1000, 10000, 100000)) {
-    tm <- cached(sprintf("runtime-%d", N), function() {
-      set.seed(N)
-      d <- genBinormal(N / 2, N / 2, 0.75, 0.8)
-      set.seed(1)
-      system.time(ns$.rocBayesBinormalFitModel(d$cases, d$controls, "higher", 0.707, 2500))[["elapsed"]]
-    })
-    cat(sprintf("run time at N = %d (default samples): %.1f s %s\n", N, tm, stamp()))
-    out[[length(out) + 1]] <- data.frame(N = N, seconds = tm)
+    for (rep in seq_len(if (N < 1e5) 3 else 1)) {
+      tm <- cached(sprintf("runtime-%d-%d", N, rep), function() {
+        set.seed(N)
+        d <- genBinormal(N / 2, N / 2, 0.75, 0.8)
+        l0 <- loadAvg()
+        set.seed(rep)
+        fitTime <- system.time(fit <- ns$.rocBayesBinormalFitModel(d$cases, d$controls, "higher", 0.707, 2500))[["elapsed"]]
+        tableTime <- system.time(ns$.rocBayesBinormalSlopeSummary(fit, 0.95))[["elapsed"]]
+        c(fit = fitTime, table = tableTime, load = (l0 + loadAvg()) / 2)
+      })
+      cat(sprintf("run time at N = %d (default samples), run %d: fit %.1f s, slope summary %.2f s, load %.1f %s\n",
+                  N, rep, tm[["fit"]], tm[["table"]], tm[["load"]], stamp()))
+      out[[length(out) + 1]] <- data.frame(N = N, run = rep, fitSeconds = tm[["fit"]], tableSeconds = tm[["table"]], load = tm[["load"]])
+    }
   }
   utils::write.csv(do.call(rbind, out), "dev/validation/bayes-binormal-model-runtime.csv", row.names = FALSE)
 }

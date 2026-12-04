@@ -443,7 +443,7 @@ Form
 			min:				250
 			max:				25000
 			fieldWidth:			60
-			info:				qsTr("The number of kept samples per chain, from 250 to 25,000. The model runs 4 chains, so the total number of posterior draws is 4 times this number (10,000 at the default of 2,500). The Bayesian bootstrap tables and the cut-off table use the same number of draws.")
+			info:				qsTr("The number of kept samples per chain, from 250 to 25,000. The model runs 4 chains, so the total number of posterior draws is 4 times this number (10,000 at the default of 2,500). The Bayesian bootstrap tables and the cut-off table use the same number of draws. The binormal model of the assumption checks can run up to 4 times as many per chain when it mixes slowly; a note then says so, in the binormal slope table, or in the AUC table when only the binormal plot is on.")
 		}
 
 		CheckBox

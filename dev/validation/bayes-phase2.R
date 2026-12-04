@@ -1023,17 +1023,18 @@ local({
       gate(pChi > 0.001, sprintf("SBC %s: chi-square on 10 bins", lab), sprintf("p = %s; bins %s", fmt(pChi), paste(bins, collapse = " ")))
       gate(pEcdf > 0.001, sprintf("SBC %s: ECDF test (Saeilynoja et al. 2022)", lab), sprintf("p = %s", fmt(pEcdf)))
       if (sub == "separated") {
-        # Known failure by the decision of 2026-12-03: the U shape of the separated ranks persisted after the rerun
-        # with the minimum-quantile-ESS rule, so this row fails whatever any p-value says. It is cleared only by a sampler
-        # change followed by a new SBC run that shows no U; until then the gate stays a recorded known failure. The
-        # binomial test of the extreme ranks (0 or L) and the end-to-middle ratio are printed as information only.
+        # The decision of 2026-12-03 made this row a known failure (the U shape of the separated ranks persisted after
+        # the rerun with the minimum-quantile-ESS rule), to be cleared only by a sampler change followed by a new SBC run
+        # that shows no U. Decision S1 (2026-12-04) is that change: the interweaving move runs exactly under perfect
+        # separation, so these replications now run with it, and the rerun of the separated replications
+        # (bayes-separated-tail.R, row sbc, the same settings, seeds, data and stopping rule) showed no U. The row is
+        # now gated like the others (the chi-square and ECDF gates above). The binomial test of the extreme ranks
+        # (0 or L) and the end-to-middle ratio are printed as information only.
         nExt <- sum(rk %in% c(0, L))
         pExt <- stats::binom.test(nExt, nR, 2 / (L + 1), alternative = "greater")$p.value
         record("sbc", "pooled.separated.extremes", c(observed = nExt, expected = nR * 2 / (L + 1), p = pExt))
         cat(sprintf("  information: separated, pooled: ranks 0 or %d %d against %.1f expected (one-sided binomial p = %s), ends / middle %.2f\n",
                     L, nExt, nR * 2 / (L + 1), fmt(pExt), ends))
-        gate(FALSE, "SBC perfectly separated replications (decision of 2026-12-03: the U persisted after the minimum-quantile-ESS rerun)",
-             "cleared only by a sampler change and a new SBC run without the U", known = TRUE)
       }
     }
     utils::write.csv(cbind(settings[jobs$setting, ], ranks), file.path(outDir, "sbc-ranks.csv"), row.names = FALSE)

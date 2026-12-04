@@ -167,6 +167,53 @@
   list(z = z, accepted = accepted)
 }
 
+# The interweaving move ----
+# An extra move for the location of the latent classes, on exactly under perfect separation (decision S1 of
+# "Decisions (hardening, 2026-12-04)"; .rocBayesMove). theta is the location parameter whose prior is N(0, priorSd^2): delta in the main model (priorSd =
+# sqrt(g)), mu in the binormal model (priorSd = sqrt(g) kappa). halfEps is eps / 2. With the residuals
+# r_i = z_i - eps_i theta / 2 held fixed (the ancillary parametrisation of Yu and Meng 2011), the latent densities do not
+# depend on theta, so the conditional of theta given (r, g) is its prior restricted to the theta that keep the observed
+# order: for a case above a control (in a higher tie group) theta > r_control - r_case, and for a case below a control
+# theta < r_control - r_case; pairs within one tie group and pairs within one class give no bound. So theta' is a
+# truncated normal draw, an exact Gibbs step, and z' = r + eps theta' / 2: the cases move up by (theta' - theta) / 2 and
+# the controls down by as much. The bounds use the running maximum of the controls' residuals up to the end of each
+# tie group and the running minimum from the start of each group, as the block draws do, so the step costs O(N).
+# Under perfect separation the upper bound is Inf and the lower bound is the gap of the residuals, so theta' can move
+# far into the Cauchy tail in one step. Draws: one runif() (in .rocBayesRtnorm).
+.rocBayesInterweaveStep <- function(z, theta, priorSd, halfEps, isCase, group, ends, starts) {
+  r <- z - halfEps * theta
+  rCase <- r[isCase]
+  gCase <- group[isCase]
+  rLow <- r
+  rLow[isCase] <- -Inf
+  rHigh <- r
+  rHigh[isCase] <- Inf
+  maxBelow <- c(-Inf, cummax(rLow)[ends])[gCase]
+  minAbove <- c(rev(cummin(rev(rHigh)))[starts][-1], Inf)[gCase]
+  lo <- max(maxBelow - rCase)
+  hi <- min(minAbove - rCase)
+  # The current theta lies in [lo, hi] up to rounding.
+  lo <- min(lo, theta)
+  hi <- max(hi, theta)
+  thetaNew <- priorSd * .rocBayesRtnorm(lo / priorSd, hi / priorSd)
+  list(theta = thetaNew, z = r + halfEps * thetaNew)
+}
+
+# The extra move of the main sampler. "auto" (the default, decision S1 of "Decisions (hardening, 2026-12-04)"): the
+# interweaving move runs exactly when the data are perfectly separated (.rocBayesSeparation, either side), and not
+# otherwise, so on other data the sampler draws the same random numbers as without the move. "none" and "interweave"
+# force it off or on (tests and validation).
+.rocBayesMove <- "auto"
+
+# The move a sampler runs for move = "auto": "interweave" under perfect separation of the oriented values, else "none".
+# Any other value is returned as it is. The kernel is fixed from the data before sampling, so each chain is a valid
+# Markov chain (decision S1).
+.rocBayesResolveMove <- function(move, cases, controls) {
+  if (!identical(move, "auto"))
+    return(move)
+  if (.rocBayesSeparation(cases, controls) != "none") "interweave" else "none"
+}
+
 # Sampler ----
 # The Gibbs sampler of "Sampler", for one marker. cases and controls are oriented (see .rocBayesOrient), and
 # .rocBayesProblem() must be NULL. The caller sets the seed (.setSeedJASP before each marker, "Seeds and states").
@@ -174,16 +221,21 @@
 # One sweep: 1. the latent values by blocks (odd tie groups, then even ones); 1b. H hinge moves; 2. delta | y, g ~
 # N(M, V), the shift-free conditional, with d = mean(z_cases) - mean(z_controls), sigma_d^2 = 1 / m + 1 / n,
 # M = g d / (g + sigma_d^2) and V = g sigma_d^2 / (g + sigma_d^2); 3. the shift move, which draws the common location
-# given delta; 4. g | delta; 5. the scale move.
+# given delta; 3b. the interweaving move, only when on (by default only under perfect separation, decision S1); 4. g |
+# delta; 5. the scale move.
 #
 # The random numbers are drawn in this order. Per chain: rnorm(N) for the start values, rnorm(1) for delta. Per
 # sweep: runif() for the odd tie groups, runif() for the even ones, runif(3 H) and rnorm(H) for the H hinge moves,
-# rnorm(1) for delta, rnorm(1) for the shift, rgamma(1) for g and rgamma(1) for the scale.
+# rnorm(1) for delta, rnorm(1) for the shift, runif(1) for the interweaving move (only when on), rgamma(1) for g and
+# rgamma(1) for the scale.
 #
 # Returns the stored values of every kept sweep, chain after chain: delta (the draw of step 2, before the scale
 # move), d, M and V of the same sweep; and the share of accepted hinge moves over all sweeps (NA without hinge moves).
 .rocBayesSampler <- function(cases, controls, priorWidth, samples, nChains = .rocBayesChains,
-                             warmup = .rocBayesWarmup(samples), nHinges = .rocBayesHinges) {
+                             warmup = .rocBayesWarmup(samples), nHinges = .rocBayesHinges,
+                             move = .rocBayesMove) {
+  move <- .rocBayesResolveMove(match.arg(move, c("auto", "none", "interweave")), cases, controls)
+  useInterweave <- move == "interweave"
   ties <- .rocBayesTieStructure(cases, controls)
   m <- ties$m
   n <- ties$n
@@ -261,6 +313,13 @@
       z <- z + b
       resid <- resid + b
 
+      # 3b. The interweaving move, when on: delta given the residuals and g; the residuals stay.
+      if (useInterweave) {
+        step <- .rocBayesInterweaveStep(z, delta, sqrt(g), halfEps, isCase, ties$group, ends, starts)
+        delta <- step$theta
+        z <- step$z
+      }
+
       # 4. g | delta ~ Inverse-Gamma(1, (delta^2 + r^2) / 2).
       g <- 1 / stats::rgamma(1, shape = 1, rate = (delta^2 + r2) / 2)
 
@@ -273,6 +332,7 @@
   }
 
   out$hingeAcceptance <- if (nHinges > 0L) accepted / (nChains * (warmup + samples) * nHinges) else NA_real_
+  out$move <- move
   out$nChains <- nChains
   out$samples <- samples
   out$m <- m
