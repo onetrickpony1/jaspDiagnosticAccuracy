@@ -232,7 +232,7 @@
       table$addRows(list(marker = decodeColNames(marker), criterion = criterion,
                          threshold = jaspBase::createMixedRow("", "string")), rowNames = marker)
       table$addFootnote(gettextf("%s: no threshold meets this criterion.", decodeColNames(marker)),
-                        colNames = "threshold", rowNames = marker)
+                        colNames = "marker", rowNames = marker)
       next
     }
     # A threshold you type is shown with all its digits (at least 4). A chosen pROC threshold gets the digits that
@@ -242,7 +242,7 @@
     } else {
       digits <- .rocThresholdDigits(chosen$threshold, c(info$cases, info$controls))
       if (!digits$exact)
-        table$addFootnote(.rocRoundedThresholdsText(marker), colNames = "threshold", rowNames = marker)
+        table$addFootnote(.rocRoundedThresholdsText(marker), colNames = "marker", rowNames = marker)
     }
     # The first row of each marker is named after the marker, so marker footnotes can find it.
     for (k in seq_len(nrow(chosen))) {
@@ -260,7 +260,7 @@
     }
     if (nrow(chosen) > 1)
       table$addFootnote(gettextf("%1$s: %2$d thresholds are equally good under this criterion. Each has its own row.",
-                                 decodeColNames(marker), nrow(chosen)), colNames = "threshold", rowNames = marker)
+                                 decodeColNames(marker), nrow(chosen)), colNames = "marker", rowNames = marker)
   }
 
   .rocAddMarkerFootnotes(table, results)
@@ -467,7 +467,7 @@
     counts <- .rocAllCounts(info)
     digits <- .rocThresholdDigits(counts$threshold, c(info$cases, info$controls))
     if (!digits$exact)
-      table$addFootnote(.rocRoundedThresholdsText(marker), colNames = "threshold", rowNames = marker)
+      table$addFootnote(.rocRoundedThresholdsText(marker), colNames = "marker", rowNames = marker)
     se <- counts$tp / info$nPositive
     sp <- counts$tn / info$nNegative
     p  <- if (is.null(prevalence)) info$nPositive / (info$nPositive + info$nNegative) else prevalence

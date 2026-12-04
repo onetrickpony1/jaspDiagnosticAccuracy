@@ -36,6 +36,8 @@ rocCurveBayesian <- function(jaspResults, dataset, options) {
   .rocBayesInferentialPlots(jaspResults, options, ready)
   .rocBayesRocPlot(jaspResults, options, ready)
   .rocBayesCutoffTable(jaspResults, options, ready)  # the cut-off table (rocCurveBayesian-cutoff.R)
+  # Assumption checks: the binormal model, its slope table and plots (rocCurveBayesian-binormalModel.R).
+  .rocBayesAssumptionChecks(jaspResults, options, ready)
 
   return()
 }
@@ -71,6 +73,9 @@ rocCurveBayesian <- function(jaspResults, dataset, options) {
 
   if (isTRUE(options[["priorAndPosteriorPlot"]]) && !.rocInOpenUnit(options[["priorAndPosteriorPlotCiLevel"]]))
     .quitAnalysis(gettextf("The credible interval of the prior and posterior plot must lie between 0%% and 100%%, not at either end."))
+
+  # Assumption checks: the level of the band (rocCurveBayesian-binormalModel.R).
+  .rocBayesBinormalCheckOptions(options)
 }
 
 # Data preparation ----

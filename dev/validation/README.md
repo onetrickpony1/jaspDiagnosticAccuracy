@@ -403,3 +403,67 @@ Finding (open): the two failures come from an atom. Under `"optimal"` on s100b, 
 
 The script now follows the decisions in `dev/interface.md`, "Decisions: Cut-off table statistics": the outer pair is the threshold where everyone is positive in both directions (Q2, in the loop reference and the equal-weights row), and limits at a point mass are judged on the probability scale (Q1). Added: the 99.9% level on every count set of rows 4 to 6; ROCnReg's `compute.threshold.FPF.pooledROC.BB` (its own code, per-draw values returned): TPF.s equals the module's se_b under fixed specificity on tie-free data, 4 gates, largest error 2.2e-16 (ROCnReg's TPF function takes the threshold with TPF at most the target, so it does not match fixed sensitivity and is not used); row 8 counts exact zeros of se and sp as well as of fnr and fpr (none); the MCSE check covers the best threshold. In the MCSE check a limit whose bracket α ± 1.96 h reaches a value that at least 0.1% of 2 x 10^5 reference draws take exactly, and every limit of the best threshold, must pass (A) the SD over runs of the share of draws at the edge within 0.85 to 1.15 of sqrt(P (1 - P) / B), and (B) in every run the reference CDF at the module's limit brackets α within 4 h. Reduced run (SBC 1,000 replications per setting, MCSE 200 runs): 565 gates, all passed. Probability-scale results: the three best-threshold limits of s100b and ndka, (A) 0.949 to 1.028, (B) 200 of 200 runs each; the upper limits of specificity, PPV and LR+ on s100b (point mass at sp = 1, P = 0.976), (A) 1.028, (B) 200 of 200. The two failures of the first run are now judged by these checks and pass. No note was added for such limits in this round; the note came with decision Q1 (see "Decisions: Cut-off table statistics" in `dev/interface.md`).
 
+
+## Binormal model with unequal variances (`bayes-binormal-model.R`, `bayes-binormal-model-quad.R`, `bayes-binormal-model-coverage.R`)
+
+The checks of "Assumption checks" in `dev/interface.md` ("Validation (Bayesian)"). Run from the repository root in the JASP Flatpak's R, with the module installed in a library of its own:
+
+```sh
+BNMODEL_ROWS=nesting,onestep,swap,invariance Rscript dev/validation/bayes-binormal-model.R <module lib> <cache folder> [workers]
+BNMODEL_ROWS=quad Rscript dev/validation/bayes-binormal-model.R <module lib> <cache folder> <workers>
+Rscript dev/validation/bayes-binormal-model-coverage.R <module lib> <cache folder> <old slope cache> 2000 <workers> gated
+```
+
+Every long row caches its pieces in the cache folder and resumes from them. `BNMODEL_QUAD_SETS` limits the quadrature row to some data sets (its files then end in `-partial`); `BNMODEL_QUAD_CHECK=0` stops at the coarse grid.
+
+Files of the quadrature row: `bayes-binormal-model-quad.csv` (the exact quantiles and the grid behind each), `bayes-binormal-model-mcse.csv` (RMS and share within 4 MCSE per data set and quantile), `bayes-binormal-model-quad-precision.csv` (the reference's precision against the smallest MCSE), `bayes-binormal-model-quad-check.csv` (the CDF change between the two grids), and `tests/testthat/bayes-binormal-model-reference.csv` (the exact quantiles for the tests). The gated coverage is in `bayes-binormal-model-coverage-gated.csv`.
+
+Run of 3 and 4 December 2026 (R 4.5.2, JASP 0.99.0 Flatpak, 16 cores for the quadrature). Status: every decisive row has run. The separated 10:10 set fails the quadrature gate, a known failure by decision 10 (below). The report-only rows run in the hardening phase.
+
+### Decisive rows (dev gates)
+
+| Row | Result |
+|---|---|
+| Nesting | σ fixed at 1: δ_s, d_s, M_s and V_s identical to `.rocBayesSampler` over full default runs (S = 10,000) on tie-free data, tied data and the Hanley and McNeil ratings. PASS. |
+| σ step, one step | Three settings (m, n, μ, g) = (6, 9, 1, 1), (3, 12, 2.5, 4), (10, 10, 0.3, 0.5): the law of t unchanged, KS p = 0.86, 0.79, 0.99. PASS. |
+| ASIS, one step | The same settings: the law of t and of each case's z unchanged (Bonferroni, smallest p 0.64), every order kept. PASS, but a weak test: the move rarely moves (see "Sampler moves"). |
+| Class swap | Quantiles of b and of 1 / b after the swap within 4 combined MCSE (0.2785, 0.5372, 0.9613 against 0.2852, 0.5633, 1.003). Quadrature (u grid): log L(δ, ϑ) - log L(δ, 1 - ϑ) shrinks with K, below 6e-5 at K = 16,000 at the three gate points. At the far point (δ = -0.7, ϑ = 0.55, reported only) it halves with each doubling of K (-0.0194 at K = 2,000 to -0.0027 at 16,000): the first-order convergence of the u grid (build decision 11), a quadrature error rather than a model error. PASS. |
+| Invariance | An increasing transformation (exp) and direction "lower" on the negated marker give identical draws. PASS. |
+| Quadrature reference: grid and precision | The s grid (build decision 11). At δ = 0, σ = 1 it gives log L + log(20!) = -1.9e-7 (t10x10, K = 4,000). Reference: the finer of two grids, tie-free 64 x 64 and K = 4,000 then 96 x 96 and K = 8,000; tied 128 x 128 and K = 1,000 then 192 x 192 and K = 2,000. Precision bar (build decision 12): for each data set and quantile, the change between the two grids at most 0.1 x the smallest MCSE the module reported. Largest ratio per data set: t10x10 2.1e-4, t5x15 5.6e-5, t15x15 3.9e-5, t2x18 5.6e-4, sep10x10 1.4e-3, Hanley 5.8e-4, cat20x20 3.0e-7. PASS on all 7. The CDF change at the coarse quantiles: at most 1.6e-6 without ties except sep10x10 (5.9e-6), 9.4e-7 for Hanley and 7.6e-10 for cat20x20. |
+| Quadrature reference: the module (the gate) | 20 seeds per data set at default samples, against the s-grid references. All 6 tie-free and tied sets other than sep10x10: 720 of 720 estimates within 4 reported MCSE, and every RMS of (estimate - exact) / MCSE inside 0.52 to 1.54 (36 of 36 cells, range 0.724 to 1.428). PASS. Separated 10:10: 6 of 120 estimates outside 4 MCSE, and two RMS outside the band (b's 2.5% quantile 1.943, δ's 97.5% quantile 3.504). FAIL, a known failure by decision 10. Pooled RMS over all 840 ratios: 1.201. |
+| Coverage, gated (100:100 and 300:300) | 24 settings (AUC 0.6, 0.75, 0.9; b 0.5, 0.75, 1, 1.5), 2,000 replications each, samples = 500. 95% coverage from 0.9405 to 0.9585, all 24 inside 0.918 to 0.982; pooled 0.9498, inside 0.935 to 0.965. PASS. Beside it on the same data: 90% coverage 0.884 to 0.914 (mean 0.900); `ordinal::clm` Wald 95% 0.9395 to 0.9555 (mean 0.948); the old slope (ROC-GLM) 0.9215 to 0.9565 (mean 0.938). At samples = 500 nearly every run carries a tail note (S = 2,000 makes n_α < 20), so the note share in this run says nothing about default samples. |
+
+RMS of (estimate - exact) / MCSE per cell, against the s-grid references (band 0.52 to 1.54; sep10x10 is the known failure):
+
+| Data set | b 2.5% | b 50% | b 97.5% | δ 2.5% | δ 50% | δ 97.5% |
+|---|---|---|---|---|---|---|
+| t10x10 | 0.918 | 1.204 | 1.012 | 1.031 | 1.277 | 0.724 |
+| t5x15 | 0.926 | 1.137 | 1.034 | 0.777 | 1.192 | 1.260 |
+| t15x15 | 0.840 | 0.887 | 1.011 | 1.216 | 1.158 | 1.143 |
+| t2x18 | 0.760 | 1.089 | 0.889 | 0.789 | 1.112 | 0.969 |
+| Hanley and McNeil | 1.052 | 1.011 | 0.846 | 0.843 | 1.315 | 1.428 |
+| 5 categories, 20:20 | 1.198 | 0.896 | 0.754 | 0.908 | 1.177 | 1.030 |
+| sep10x10 | 1.943 | 0.918 | 0.800 | 1.450 | 1.468 | 3.504 |
+
+Correction of the reference (build decisions 11 and 12). The first run used the u grid, equally spaced in u, as the reference: 64 x 64 nodes and K = 4,000, checked against 96 x 96 and K = 8,000 (tied: 80 x 80 and K = 6,000). That check missed its bar of 1e-4 in the CDF on t15x15 (7.8e-4), t2x18 (1.8e-4), sep10x10 (1.2e-4) and the Hanley and McNeil ratings (1.4e-3). Two causes were found. (1) In K: the u grid converges at only about first order where σ < 1 (log L changes fell by a factor of 2.05 per doubling of K on the Hanley ratings, about 2.3 on t15x15), because the class density ratios change sharply within a tiny range of u near 0 and 1. The s grid (u = Φ(s)) fixes this: fourth order without ties, changes below 1e-9 from K = 1,000 to 4,000 with ties. (2) In the outer nodes, for the Hanley ratings (N = 109): the posterior of δ sat on about 6 Gauss-Legendre nodes at 64 nodes. An independent expert measured δ's 97.5% quantile moving by 1.18 MCSE from 64 to 80 nodes, and an RMS for that cell of 1.72 against the 64-node u reference (outside the band) and 1.43 against the 80-node one. Tied sets now use 128, then 192 nodes. Against the s-grid references the u grid at 64 x 64 and K = 4,000 was off in the CDF by 1.4e-4 (t10x10), 1.2e-4 (t5x15), 1.5e-3 (t15x15), 3.4e-4 (t2x18), 2.4e-4 (sep10x10), 1.8e-3 (Hanley) and 4.9e-5 (cat20x20). This corrects the reference only: the gate (4 MCSE, the RMS band) is unchanged, and no verdict changed from pass to fail. The fixed bar of 1e-4 was replaced by the relative bar of decision 12 (two independent reviews agree).
+
+Separated data (decision 10, a known failure): on the separated 10:10 set the sampler mixes slowly in the Cauchy tail of δ, and the reported MCSE does not see it. The exact 97.5% quantile of δ is 108.4 (s grid). The 20 runs gave 31 to 243, with reported MCSEs from 5 to 2,881. The runs that never reached the tail report a small MCSE (seed 17: 38.2 with MCSE 5.3). One run's 2.5% quantile of b was 0.254 against the exact 0.143, with MCSE 0.014. The slope table's separation note says so: "The credible interval rests on a slowly mixing tail and may be approximate." A sampler move for the tail is on the roadmap. Because σ = 1 nests the equal-variance sampler exactly, its δ tail under separation probably behaves the same.
+
+### Reported rows that ran
+
+| Row | Result |
+|---|---|
+| Quadrature timing | On the s grid: 0.11 s per likelihood evaluation at K = 4,000 for tie-free N = 20; 0.20 s for the Hanley and McNeil ratings (N = 109, 5 groups) and 0.15 s for 5 categories at 20:20, at K = 1,000. The 192 x 192 grids at K = 2,000 took about 50 minutes per tied data set on 16 cores. |
+| Sampler moves (decision Q4) | ESS per second of t's tail indicators (mean of 3 seeds, H = 4), plain against ASIS: N = 200: 295 against 263; N = 2,000: 211 against 195; 10:40: 173 against 144; separated: 65 against 175; binary: 52 against 53; one case in 200: 342 against 428; 5 categories: 351 against 267. ASIS not adopted. The hinge moves are essential (N = 200 without them: 48). |
+| Tail-rule share (open question A) | 450 runs on ordinary data (sizes 10:40 to 500:500, AUC 0.6, 0.75, 0.9, b 0.5, 1, 1.5, 5 reps each), default samples: 18 runs (4.0%, 95% interval 2.4% to 6.2%) had a limit flagged by the tail rule. Below 5%, so c = 1. The flags come mostly from AUC 0.9 (20% at b = 0.5), with n_α just under 20. |
+| Sampler time | About 5 to 6 s per marker at N = 200 with default samples, 15 to 18 s at N = 2,000; about 3 s per fit at samples = 500. |
+
+### Report-only rows (hardening: run before release, not a dev gate)
+
+By the gating rule of 2026-12-03, these run in the hardening phase before the release, not before `dev`. Not run yet:
+
+- Simulation-based calibration (6 settings x 1,000 replications).
+- Against maximum likelihood at large n (`ordinal::clm`, the ML ratio).
+- Run time at N = 100 to 100,000.
+- Coverage at small n (10:10, 10:40, 30:30, 50:200) and with 5 categories.
+- Stan, as an independent MCMC beside the quadrature.

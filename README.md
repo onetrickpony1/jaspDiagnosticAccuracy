@@ -106,8 +106,9 @@ It is in the module's menu under Bayesian. It uses the latent normal model of JA
 - **AUC table** (default): per marker, the Bayes factor for AUC = 0.5 against the alternative (two-sided or one-sided) with its error, the posterior median of the AUC with its credible interval, and R-hat; the Monte Carlo error as an option.
 - **Plots** (off by default): the prior and posterior of δ with an AUC axis, a Bayes factor robustness check over prior widths, and the ROC curve.
 - **AUC without a distributional model (Bayesian bootstrap)**, **Compare markers (Bayesian bootstrap)** and **Cut-off table** (off by default).
+- **Assumption checks** (off by default): a binormal slope table with the posterior median, credible interval and R-hat of the slope b, from a latent normal model in which cases and controls may have unequal variances, and a binormal plot of each marker's operating points on normal quantile axes with that model's curve and an optional posterior predictive band.
 
-The binormal assumption checks are not built yet; see `ROADMAP.md`. The specification and its decisions are in `dev/interface.md` (from "Bayesian ROC Curve"), and the validation in `dev/validation/README.md`.
+The specification and its decisions are in `dev/interface.md` (from "Bayesian ROC Curve"), and the validation in `dev/validation/README.md`.
 
 ## R Packages
 
