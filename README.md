@@ -218,7 +218,7 @@ The Bayesian analysis is checked against references worked out without the modul
 | Binormal slope b and δ of the unequal-variance model | a quadrature of the exact posterior, 7 data sets, 20 seeds each | all 840 estimates within 4 Monte Carlo standard errors, including the data set with perfectly separated classes, where the sampler adds an extra move (rerun of 4 December 2026) |
 | Coverage of the 95% credible interval of b | 24 simulated settings with 100 or 300 per group, 2,000 data sets each | 94.1% to 95.9%, 95.0% pooled |
 
-More checks (simulation-based calibration, a comparison with Stan, running times) run before the release.
+Report-only checks of the binormal model (simulation-based calibration, a comparison with Stan, coverage at small n and running times) are in [`dev/validation/README.md`](dev/validation/README.md); coverage with rating categories and the comparison with maximum likelihood run before the release.
 
 ## Known differences from pROC
 
