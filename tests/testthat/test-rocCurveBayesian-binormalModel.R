@@ -87,7 +87,7 @@ test_that("the default output has no assumption checks and the AUC table is unch
   df <- bmAsah()
   base <- bmRun(df, bmOptions(c("s100b", "ndka")))
   expect_null(base$results$assumptionChecks)
-  off <- bmRun(df, bmOptions(c("s100b", "ndka"), binormalPlotBand = TRUE, binormalPlotBandLevel = 0.9999))
+  off <- bmRun(df, bmOptions(c("s100b", "ndka"), binormalPlotBand = TRUE, binormalPlotBandLevel = 0.999))
   expect_null(off$results$assumptionChecks)
   expect_identical(off$results$aucTable$data, base$results$aucTable$data)
   expect_identical(bmNotes(off$results$aucTable)$text, bmNotes(base$results$aucTable)$text)
@@ -364,8 +364,10 @@ bmPlotObject <- function(info, model, options) {
   fake
 }
 
+# jaspGraphs names its point geom GeomJaspPoint in some versions and jaspGeomPoint in others; both count as one.
 bmGeoms <- function(g) {
   geoms <- vapply(g$layers, function(l) class(l$geom)[1], character(1))
+  geoms[geoms == "jaspGeomPoint"] <- "GeomJaspPoint"
   unname(geoms[!grepl("rangeframe", geoms, ignore.case = TRUE)])
 }
 
@@ -461,12 +463,29 @@ test_that("the AUC table notes a band that rests on few draws (S alpha / 2 < 20)
 
 test_that("the band level is checked only when the band is drawn", {
   df <- bmAsah()
-  res <- bmRun(df, bmOptions("s100b", binormalPlot = TRUE, binormalPlotBand = TRUE, binormalPlotBandLevel = 1))
-  expect_equal(res$status, "validationError")
-  expect_match(res$results$errorMessage, "The level of the posterior predictive band must lie between 0% and 100%, not at either end.",
-               fixed = TRUE)
-  res <- bmRun(df, bmOptions("s100b", binormalPlot = TRUE, binormalPlotBand = FALSE, binormalPlotBandLevel = 1))
-  expect_false(identical(res$status, "validationError"))
+  # As in test-rocCurveBayesian.R: the form (min and max of the CIField) may reject a level of 100% before the
+  # analysis runs, with its own error naming the option (jaspTools sends the options through the form since
+  # jaspTools#91). A saved file or R can still pass it, so the module's check is tested directly as well.
+  check <- bmFn(".rocBayesBinormalCheckOptions")
+  text <- "The level of the posterior predictive band must lie between 0% and 100%, not at either end."
+  on <- bmOptions("s100b", binormalPlot = TRUE, binormalPlotBand = TRUE, binormalPlotBandLevel = 1)
+  err <- tryCatch(check(on), validationError = function(e) e)
+  expect_true(inherits(err, "validationError"))
+  expect_true(grepl(text, conditionMessage(err), fixed = TRUE))
+  res <- tryCatch(bmRun(df, on), error = function(e) e)
+  if (inherits(res, "error")) {
+    expect_match(conditionMessage(res), "Error when parsing options: binormalPlotBandLevel: ", fixed = TRUE)
+  } else {
+    expect_equal(res$status, "validationError")
+    expect_match(res$results$errorMessage, text, fixed = TRUE)
+  }
+  off <- bmOptions("s100b", binormalPlot = TRUE, binormalPlotBand = FALSE, binormalPlotBandLevel = 1)
+  expect_silent(check(off))
+  res <- tryCatch(bmRun(df, off), error = function(e) e)
+  if (inherits(res, "error"))
+    expect_match(conditionMessage(res), "Error when parsing options: binormalPlotBandLevel: ", fixed = TRUE)
+  else
+    expect_false(identical(res$status, "validationError"))
 })
 
 test_that("the container: present with either check, absent with both off", {
