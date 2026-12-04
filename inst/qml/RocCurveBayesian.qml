@@ -380,6 +380,40 @@ Form
 	}
 
 
+	// Assumption checks: R/rocCurveBayesian-binormalModel.R.
+	Group
+	{
+		title:					qsTr("Assumption Checks")
+
+		CheckBox
+		{
+			name:				"binormalPlot"
+			label:				qsTr("Binormal plot")
+			info:				qsTr("The operating points of each marker on normal quantile axes, with the curve of a latent normal model with unequal variances (the posterior median at each point). A binormal ROC curve is a straight line on these axes; with equal variances its slope is 1. Points with a rate of 0 or 1 cannot be drawn and are left out.")
+
+			CheckBox
+			{
+				name:				"binormalPlotBand"
+				label:				qsTr("Posterior predictive band")
+				childrenOnSameRow:	true
+				info:				qsTr("A pointwise band: where the operating points of a new data set of the same class sizes would fall if the binormal model held, with its parameters drawn from their posterior.")
+
+				CIField
+				{
+					name:			"binormalPlotBandLevel"
+					info:			qsTr("The level of the band. The default is 95%.")
+				}
+			}
+		}
+
+		CheckBox
+		{
+			name:				"binormalSlopeTable"
+			label:				qsTr("Binormal slope")
+			info:				qsTr("The binormal slope b, the ratio of the latent SDs (controls over cases), with its posterior median and credible interval from a latent normal model with unequal variances. The main table assumes b = 1.")
+		}
+	}
+
 	Group
 	{
 		title:					qsTr("Prior")

@@ -155,3 +155,15 @@ refAuc <- list(
   wfns.lower   = c(nPositive = 41, nNegative = 72, auc = 0.176321138211382, se = 0.0383394667258563,
                    lower = 0.101177164241532, upper = 0.251465112181232, z = -8.44244559015053, p = 3.10766092766436e-17)
 )
+
+# JASP draws no footnote marker on a cell of a "mixed" column (jasp-desktop utils.js drops cell.footnotes for mixed
+# cells), so no footnote may name such a column. Checks one table element against the columns its schema declares mixed.
+expectNoFootnoteOnMixedColumn <- function(el, label = "") {
+  fields <- el[["schema"]][["fields"]]
+  mixed  <- Filter(Negate(is.null), lapply(fields, function(f) if (identical(f[["type"]], "mixed")) f[["name"]]))
+  mixed  <- unlist(mixed)
+  testthat::expect_true(length(mixed) > 0, label = paste(label, "table has a mixed column"))
+  for (f in el[["footnotes"]])
+    testthat::expect_false(any(unlist(f[["cols"]]) %in% mixed),
+                           label = paste(label, "footnote", substr(paste(unlist(f[["text"]]), collapse = " "), 1, 40), "is not on a mixed column"))
+}

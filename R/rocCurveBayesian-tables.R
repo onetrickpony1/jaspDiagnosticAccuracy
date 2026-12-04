@@ -93,7 +93,9 @@
 
   table <- createJaspTable(title = gettext("Bayes Factor and Posterior AUC"))
   table$dependOn(c(.rocBayesModelDependencies(options), "alternative", "bayesFactorType", "ciLevel",
-                   "monteCarloError", "bfRobustnessPlot", "priorAndPosteriorPlot", "priorAndPosteriorPlotCiLevel"))
+                   "monteCarloError", "bfRobustnessPlot", "priorAndPosteriorPlot", "priorAndPosteriorPlotCiLevel",
+                   # Assumption checks: the band note.
+                   "binormalPlot", "binormalPlotBand", "binormalPlotBandLevel"))
   table$position <- 1
   table$addCitation("van Doorn, J., Ly, A., Marsman, M., & Wagenmakers, E.-J. (2020). Bayesian rank-based hypothesis testing for the rank sum test, the signed rank test, and Spearman's \u03c1. Journal of Applied Statistics, 47(16), 2984-3006.")
 
@@ -177,6 +179,10 @@
                            label, kind), "bf", marker)
         }
       }
+
+      # Assumption checks: the band of the binormal plot rests on few posterior draws.
+      if (.rocBayesBinormalBandFew(options))
+        addNote(.rocBayesBinormalBandText(label, options[["binormalPlotBandLevel"]]), "marker", marker)
     }
 
     # The classical marker notes: a marker without a curve, infinite values and rows left out.
@@ -249,14 +255,18 @@
     casesHigh <- identical(row$separationNote, "upper") != identical(direction, "lower")
     if (identical(row$separationNote, "upper")) {
       if (casesHigh)
-        text <- gettextf("%s: no case value lies below a control value, so the data give no upper bound for \u03b4; the upper limit follows the prior. The credible interval rests on a slowly mixing tail and may be approximate.", label)
+        text <- gettextf("%1$s: no case value lies below a control value, so the data give no upper bound for \u03b4; the upper limit follows the prior. %2$s",
+                         label, .rocBayesSeparationCaveat())
       else
-        text <- gettextf("%s: no case value lies above a control value, so the data give no upper bound for \u03b4; the upper limit follows the prior. The credible interval rests on a slowly mixing tail and may be approximate.", label)
+        text <- gettextf("%1$s: no case value lies above a control value, so the data give no upper bound for \u03b4; the upper limit follows the prior. %2$s",
+                         label, .rocBayesSeparationCaveat())
     } else {
       if (casesHigh)
-        text <- gettextf("%s: no case value lies below a control value, so the data give no lower bound for \u03b4; the lower limit follows the prior. The credible interval rests on a slowly mixing tail and may be approximate.", label)
+        text <- gettextf("%1$s: no case value lies below a control value, so the data give no lower bound for \u03b4; the lower limit follows the prior. %2$s",
+                         label, .rocBayesSeparationCaveat())
       else
-        text <- gettextf("%s: no case value lies above a control value, so the data give no lower bound for \u03b4; the lower limit follows the prior. The credible interval rests on a slowly mixing tail and may be approximate.", label)
+        text <- gettextf("%1$s: no case value lies above a control value, so the data give no lower bound for \u03b4; the lower limit follows the prior. %2$s",
+                         label, .rocBayesSeparationCaveat())
     }
     addNote(text, "marker", marker)
   }

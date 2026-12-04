@@ -390,6 +390,7 @@ test_that("Tied optimal thresholds give one row each, with a footnote (Youden an
     expectCells(rows[[2]], c(threshold = 3.5, sensitivity = 0.5, specificity = 1, youden = 0.5), label = criterion)
     expect_match(footnoteText(el), "x: 2 thresholds are equally good under this criterion. Each has its own row.",
                  fixed = TRUE, label = criterion)
+    expectNoFootnoteOnMixedColumn(el, criterion)
   }
 })
 
@@ -1444,6 +1445,8 @@ checkCoordinatesDigits <- function(expected, footnoted) {
       expect_identical(r[["threshold"]][["format"]], expected[[m]], label = paste(m, "cell format"))
     }
   }
+  if (length(footnoted) > 0)
+    expectNoFootnoteOnMixedColumn(el, "coordinatesTable")
   fn <- footnoteText(el)
   for (m in names(expected)) {
     if (m %in% footnoted)
@@ -1616,6 +1619,7 @@ test_that("Cut-off table: thresholds that even 15 digits cannot show get a footn
   for (r in el[["data"]])
     expect_identical(r[["threshold"]][["format"]], "sf:15")
   expect_match(footnoteText(el), "close: the thresholds are rounded for display", fixed = TRUE)
+  expectNoFootnoteOnMixedColumn(el, "cutoffTable rounded")
 })
 
 test_that("Coordinates table: a marker without a curve has an empty threshold cell", {
