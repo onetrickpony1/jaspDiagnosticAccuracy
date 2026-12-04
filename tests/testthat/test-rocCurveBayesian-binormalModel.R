@@ -116,8 +116,13 @@ test_that("nesting: with sigma fixed at 1 the sampler gives the equal-variance s
   }
 })
 
-test_that("the adopted extra move is none (decision Q4: ASIS failed the ESS per second rule)", {
-  expect_identical(bmMove, "none")
+test_that("the moves: no extra move in step 4 (decision Q4: ASIS failed), the interweaving move only under separation (S1)", {
+  expect_identical(bmMove, "auto")
+  set.seed(1)
+  expect_identical(bmSampler(c(1, 4, 6), c(2, 3, 5), 0.707, 20)$move, "none")
+  set.seed(1)
+  expect_identical(bmSampler(4:6, 1:3, 0.707, 20)$move, "interweave")
+  expect_true(is.na(bmSampler(4:6, 1:3, 0.707, 20)$moveAcceptance))     # no ASIS step
 })
 
 # The model against the quadrature ----
@@ -125,11 +130,10 @@ test_that("the adopted extra move is none (decision Q4: ASIS failed the ESS per 
 # in units of that quantile's own MCSE (z). Two checks: every |z| below 4, and the RMS of all z below 2 (the
 # validation's band for the RMS over 20 seeds is 0.52 to 1.54). Checking delta as well as b, and t2x18 and the Hanley
 # ratings at 10,000 samples, makes these checks fail when the sigma step drops the N(mu; 0, g kappa^2) ratio or when
-# the prior variance of mu is g instead of g kappa^2 (both tried on purpose). The separated 10:10 set is left out: it
-# is a known failure of the quadrature gate (decision 10, dev/interface.md), the MCSE misses the slowly mixing tail of
-# delta; its caveat note is tested with the edge cases.
+# the prior variance of mu is g instead of g kappa^2 (both tried on purpose). The separated 10:10 set is in since
+# decision S1 (the interweaving move under separation; before it, it was the known failure of decision 10).
 test_that("the posterior quantiles of b and delta lie within 4 of their own MCSE of the exact quantiles (quadrature)", {
-  runs <- list(t10x10 = 2500, t5x15 = 2500, t15x15 = 2500, cat20x20 = 2500, t2x18 = 10000, hanley = 10000)
+  runs <- list(t10x10 = 2500, t5x15 = 2500, t15x15 = 2500, cat20x20 = 2500, t2x18 = 10000, hanley = 10000, sep10x10 = 2500)
   levels <- c(0.025, 0.5, 0.975)
   z <- numeric(0)
   for (name in intersect(names(runs), bmReference$data)) {
@@ -147,7 +151,7 @@ test_that("the posterior quantiles of b and delta lie within 4 of their own MCSE
       z <- c(z, zq)
     }
   }
-  expect_length(z, 36)
+  expect_length(z, 42)
   expect_lt(sqrt(mean(z^2)), 2)
 })
 
@@ -294,12 +298,12 @@ test_that("edge cases: separation, mirror, a tie at the boundary, two values, on
   table <- bmSlopeTable(res)
   notes <- bmNotes(table)
   noteFor <- function(marker) notes$text[!is.na(notes$row) & notes$row == marker & notes$col == "marker"]
-  # The caveat is the same sentence as in the main table's separation note (decision 10).
-  caveat <- " The credible interval rests on a slowly mixing tail and may be approximate."
-  sepUp <- function(m) paste0(m, ": no case value lies below a control value, so the data say little about b; its interval mostly follows the prior.", caveat)
-  sepLow <- function(m) paste0(m, ": no case value lies above a control value, so the data say little about b; its interval mostly follows the prior.", caveat)
+  # No caveat sentence in the slope table (decision S1: the limits of b behave well under separation with the move).
+  sepUp <- function(m) paste0(m, ": no case value lies below a control value, so the data say little about b; its interval mostly follows the prior.")
+  sepLow <- function(m) paste0(m, ": no case value lies above a control value, so the data say little about b; its interval mostly follows the prior.")
   two <- function(m) paste0(m, ": the marker has only two distinct values, so the data cannot determine b; its interval follows the prior.")
-  noLimit <- function(x) x[!grepl("limit of b", x)]
+  # The tail-rule notes and the samples note of an extended run (decision T1) are tested elsewhere.
+  noLimit <- function(x) x[!grepl("limit of b", x) & !grepl("run longer", x)]
   expect_equal(noLimit(noteFor("separated")), sepUp("separated"))
   expect_equal(noLimit(noteFor("tiedBoundary")), sepUp("tiedBoundary"))
   expect_equal(noLimit(noteFor("mirror")), sepLow("mirror"))
@@ -423,7 +427,8 @@ test_that("the band: re-implemented draws under the model's (a, b) give the same
     }
     lo <- sort(draw(j, n - j + 1))
     up <- sort(draw(j + 1, n - j))
-    c(stats::qnorm(lo[25] / m), stats::qnorm(up[975] / m))
+    # type 1 quantiles: the ceiling(S p)-th smallest (S is 1,000, or more when the run was extended, decision T1)
+    c(stats::qnorm(lo[ceiling(round(S * 0.025, 9))] / m), stats::qnorm(up[ceiling(round(S * 0.975, 9))] / m))
   }, numeric(2)))
   set.seed(1)
   band <- bmBand(fit, m, n, 0.95)

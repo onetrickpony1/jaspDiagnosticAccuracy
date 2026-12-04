@@ -94,7 +94,7 @@ tailText <- function(label, side, level)
 # separation means no case value lies above a control value.
 separationText <- function(label, note, direction = "higher") {
   casesHigh <- identical(note, "upper") != identical(direction, "lower")
-  sprintf("%s: no case value lies %s a control value, so the data give no %s bound for δ; the %s limit follows the prior. The credible interval rests on a slowly mixing tail and may be approximate.",
+  sprintf("%s: no case value lies %s a control value, so the data give no %s bound for δ. The %s limit follows the prior's tail; it and its MCSE may be approximate.",
           label, if (casesHigh) "below" else "above", note, note)
 }
 expectedModelNotes <- function(label, row, alternative, ciLevel, direction = "higher") {
@@ -353,24 +353,24 @@ test_that("The separation note describes the raw values in both directions", {
   # upper bound for delta); under "lower" the marker is turned round, so delta has no lower bound, and the raw
   # values still have no case below a control.
   df <- data.frame(outcome = factor(rep(c("pos", "neg"), each = 10), levels = c("neg", "pos")), sep = c(11:20, 1:10))
-  tail <- "The credible interval rests on a slowly mixing tail and may be approximate."
+  tail <- function(side) sprintf("The %s limit follows the prior's tail; it and its MCSE may be approximate.", side)
   higher <- footnoteFrame(getTableElement(runBayes(df, bayesOptions("sep", positiveLevel = "pos", samples = 250)), "aucTable"))
-  expect_true(paste("sep: no case value lies below a control value, so the data give no upper bound for δ; the upper limit follows the prior.",
-                    tail) %in% rowNotes(higher, "sep"))
+  expect_true(paste("sep: no case value lies below a control value, so the data give no upper bound for δ.",
+                    tail("upper")) %in% rowNotes(higher, "sep"))
   lower <- footnoteFrame(getTableElement(runBayes(df, bayesOptions("sep", positiveLevel = "pos", samples = 250, direction = "lower")),
                                          "aucTable"))
-  expect_true(paste("sep: no case value lies below a control value, so the data give no lower bound for δ; the lower limit follows the prior.",
-                    tail) %in% rowNotes(lower, "sep"))
+  expect_true(paste("sep: no case value lies below a control value, so the data give no lower bound for δ.",
+                    tail("lower")) %in% rowNotes(lower, "sep"))
   expect_false(any(grepl("no case value lies above", rowNotes(lower, "sep"), fixed = TRUE)))
   # The mirror: cases 1 to 10 below every control 11 to 20.
   mirror <- data.frame(outcome = df$outcome, sep = c(1:10, 11:20))
   higher <- footnoteFrame(getTableElement(runBayes(mirror, bayesOptions("sep", positiveLevel = "pos", samples = 250)), "aucTable"))
-  expect_true(paste("sep: no case value lies above a control value, so the data give no lower bound for δ; the lower limit follows the prior.",
-                    tail) %in% rowNotes(higher, "sep"))
+  expect_true(paste("sep: no case value lies above a control value, so the data give no lower bound for δ.",
+                    tail("lower")) %in% rowNotes(higher, "sep"))
   lower <- footnoteFrame(getTableElement(runBayes(mirror, bayesOptions("sep", positiveLevel = "pos", samples = 250, direction = "lower")),
                                          "aucTable"))
-  expect_true(paste("sep: no case value lies above a control value, so the data give no upper bound for δ; the upper limit follows the prior.",
-                    tail) %in% rowNotes(lower, "sep"))
+  expect_true(paste("sep: no case value lies above a control value, so the data give no upper bound for δ.",
+                    tail("upper")) %in% rowNotes(lower, "sep"))
 })
 
 test_that("The note is on the right cell, and never on the mixed median, lower and upper cells", {
@@ -384,7 +384,11 @@ test_that("The note is on the right cell, and never on the mixed median, lower a
   expect_identical(colOf(notes, "may not have converged"), "rhat")
   expect_identical(colOf(notes, "estimate is imprecise"), "error")
   expect_identical(colOf(notes, "no upper bound"), "marker")
-  expect_identical(colOf(notes, "the lower limit of the 95%"), "marker")
+  expect_true("separated: no case value lies below a control value, so the data give no upper bound for δ. The upper limit follows the prior's tail; it and its MCSE may be approximate." %in% notes$text)
+  # Since decision S1 the interweaving move runs on these separated data: at this seed the lower limit passes its
+  # tail rule at 250 samples and the upper limit does not, so exactly the upper limit's tail note shows.
+  expect_identical(unique(notes$text[grepl("limit of the 95%", notes$text)]),
+                   "separated: the upper limit of the 95% credible interval rests on few effective draws and may be imprecise. Increase the number of samples.")
   expect_identical(colOf(notes, "the upper limit of the 95%"), "marker")
   expect_identical(colOf(notes, "robustness check at prior widths"), "bf")
   expect_identical(colOf(notes, "robustness check passes through"), "bf")

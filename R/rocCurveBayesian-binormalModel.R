@@ -167,24 +167,31 @@
 # One sweep: 1. latent values by blocks, standardised by s_i and clamped on the z scale where s_i != 1;
 # 2. H weighted hinge moves; 3. the sigma step; 4. the extra move, if any ("asis"); 5. mu | y, g, sigma ~ N(M, V)
 # with d the difference of the class means, sigma_d^2 = 1 / n + sigma^2 / m, P = g kappa^2, M = P d / (P + sigma_d^2),
-# V = P sigma_d^2 / (P + sigma_d^2); 6. the weighted shift move; 7. g | delta ~ Inverse-Gamma(1, (delta^2 + r^2) / 2)
+# V = P sigma_d^2 / (P + sigma_d^2); 6. the weighted shift move; 6b. the interweaving move of mu
+# (.rocBayesInterweaveStep), when on: with move = "auto", the default, exactly under perfect separation (decision S1);
+# 7. g | delta ~ Inverse-Gamma(1, (delta^2 + r^2) / 2)
 # with delta = mu / kappa; 8. the scale move on (z, mu).
 #
 # Random numbers per chain: rnorm(N) for the start values, rnorm(1) for mu; sigma = 1 and g = 1 with no draw. Per
 # sweep: runif for the odd tie groups, runif for the even ones, runif(3 H) and rnorm(H) for the hinge moves,
 # rgamma(1) and runif(1) for the sigma step, runif(2) for the ASIS move (when on), rnorm(1) for mu, rnorm(1) for
-# the shift, rgamma(1) for g, rgamma(1) for the scale.
+# the shift, runif(1) for the interweaving move of mu (step 6b, when on), rgamma(1) for g, rgamma(1) for the scale.
 #
 # fixSigma = TRUE switches off steps 3 and 4 and keeps sigma = 1: the sweep then draws the same random numbers in the
 # same order as .rocBayesSampler and, by the bitwise forms below, gives identical draws (the nesting test).
+#
+# start (decision T1): a list with one state per chain (z, mu, sigma, g), as returned in $state. The chains then
+# continue from those states: no start values are drawn and warmup should be 0, so the kept sweeps continue each chain
+# where it stopped. The chains are still run one after the other.
 #
 # Returns, per kept sweep, chain after chain: delta (mu / kappa after step 5), t (log sigma), d, M / kappa^2... as
 # "Chains, warm-up, seeds and states": delta, t, d, Mk = M / kappa, Vk = V / kappa^2; the chain index; and the
 # acceptance rates of the sigma step, the extra move and the hinge moves.
 .rocBayesBinormalSampler <- function(cases, controls, priorWidth, samples, nChains = .rocBayesChains,
                                      warmup = .rocBayesWarmup(samples), nHinges = .rocBayesHinges,
-                                     fixSigma = FALSE, move = c("none", "asis")) {
-  move <- match.arg(move)
+                                     fixSigma = FALSE, move = c("auto", "none", "asis", "interweave"), start = NULL) {
+  move <- .rocBayesResolveMove(match.arg(move), cases, controls)
+  useInterweave <- move == "interweave"
   ties <- .rocBayesTieStructure(cases, controls)
   m <- ties$m
   n <- ties$n
@@ -216,11 +223,19 @@
   hingeAccepted <- 0
   sigmaAccepted <- 0
   moveAccepted <- 0
+  state <- vector("list", nChains)
   for (chain in seq_len(nChains)) {
-    z <- sort(stats::rnorm(N))[ties$startIndex]
-    mu <- stats::rnorm(1)
-    sigma <- 1
-    g <- 1
+    if (is.null(start)) {
+      z <- sort(stats::rnorm(N))[ties$startIndex]
+      mu <- stats::rnorm(1)
+      sigma <- 1
+      g <- 1
+    } else {
+      z <- start[[chain]]$z
+      mu <- start[[chain]]$mu
+      sigma <- start[[chain]]$sigma
+      g <- start[[chain]]$g
+    }
 
     for (sweep in seq_len(warmup + samples)) {
       # The per-person SD s_i and precision w_i: 1 for a control, sigma and 1 / sigma^2 for a case. With sigma = 1
@@ -307,6 +322,15 @@
       z <- z + shift
       resid <- resid + shift
 
+      # 6b. The interweaving move, when on: mu given the residuals, sigma and g (prior N(0, g kappa^2)); the
+      # residuals stay, so step 8's Q uses them with the new delta.
+      if (useInterweave) {
+        step <- .rocBayesInterweaveStep(z, mu, sqrt(g * kappa2), halfEps, isCase, group, ends, starts)
+        mu <- step$theta
+        z <- step$z
+        delta <- mu / kappa
+      }
+
       # 7. g | delta ~ Inverse-Gamma(1, (delta^2 + r^2) / 2).
       g <- 1 / stats::rgamma(1, shape = 1, rate = (delta^2 + r2) / 2)
 
@@ -316,6 +340,7 @@
       z <- factor * z
       mu <- factor * mu
     }
+    state[[chain]] <- list(z = z, mu = mu, sigma = sigma, g = g)
   }
 
   sweeps <- nChains * (warmup + samples)
@@ -323,6 +348,8 @@
   out$sigmaAcceptance <- if (fixSigma) NA_real_ else sigmaAccepted / sweeps
   out$moveAcceptance <- if (useAsis) moveAccepted / sweeps else NA_real_
   out$move <- if (fixSigma) "fixed" else move
+  out$sweeps <- sweeps
+  out$state <- state
   out$nChains <- nChains
   out$samples <- samples
   out$m <- m
@@ -331,23 +358,93 @@
   out
 }
 
-# The extra move of step 4 adopted under decision Q4 ("none" or "asis"); see "The sampler" and the validation row
-# "Sampler moves".
-.rocBayesBinormalMove <- "none"
+# The moves of the module's binormal sweep: no extra move in step 4 (decision Q4: ASIS failed the ESS per second
+# rule; see "The sampler" and the validation row "Sampler moves"), and the interweaving move of step 6b exactly under
+# perfect separation (decision S1). "auto" means both.
+.rocBayesBinormalMove <- "auto"
+
+# The cap of the extended run (decision T1): at most this many times the user's samples per chain.
+.rocBayesBinormalExtendCap <- 4L
 
 # One marker ----
-# Orientation, the problem check, the sampler, and the flags behind the notes: the separation side (as the main
-# model, .rocBayesSeparation) and a marker with exactly two distinct values in the pooled data. Returns list(problem)
-# when the model cannot run.
-.rocBayesBinormalFitModel <- function(cases, controls, direction, priorWidth, samples, move = .rocBayesBinormalMove) {
+# Orientation, the problem check, the sampler, the extended run of decision T1, and the flags behind the notes: the
+# separation side (as the main model, .rocBayesSeparation), a marker with exactly two distinct values in the pooled
+# data, and heavy ties. ciLevel is the level of the slope table's interval, whose tail rule is part of the trigger of
+# the extension. Returns list(problem) when the model cannot run.
+.rocBayesBinormalFitModel <- function(cases, controls, direction, priorWidth, samples, move = .rocBayesBinormalMove,
+                                      ciLevel = 0.95, extend = TRUE) {
   values <- .rocBayesOrient(cases, controls, direction)
   problem <- .rocBayesProblem(values$cases, values$controls)
   if (!is.null(problem))
     return(list(problem = problem))
   model <- .rocBayesBinormalSampler(values$cases, values$controls, priorWidth, samples, move = move)
   model$separation <- .rocBayesSeparation(values$cases, values$controls)
-  model$twoValues <- length(unique(c(values$cases, values$controls))) == 2L
+  pooled <- c(values$cases, values$controls)
+  model$twoValues <- length(unique(pooled)) == 2L
+  model$heavyTies <- .rocBayesHeavyTies(pooled)
   model$convergence <- .rocBayesBinormalConvergence(model)
+  model$requestedSamples <- samples
+  model$extended <- FALSE
+  if (extend) {
+    factor <- .rocBayesBinormalExtendFactor(model, ciLevel)
+    if (factor > 1L) {
+      more <- .rocBayesBinormalSampler(values$cases, values$controls, priorWidth, (factor - 1L) * samples, warmup = 0L,
+                                       move = move, start = model$state)
+      model <- .rocBayesBinormalJoin(model, more)
+      model$convergence <- .rocBayesBinormalConvergence(model)
+      model$extended <- TRUE
+    }
+  }
+  model
+}
+
+# Heavy ties, for the wording of the notes of decision T1 (provisional): the largest tie group holds more than half
+# of the persons, or the pooled marker has at most three distinct values. The heavily tied data of the hardening
+# measurements (three categories, a point mass of 80% or more) meet it; five or more equal-frequency categories do not.
+.rocBayesHeavyTies <- function(pooled) {
+  counts <- table(pooled)
+  length(counts) <= 3L || max(counts) > length(pooled) / 2
+}
+
+# The run length of decision T1: samples x factor per chain in all, with factor = ceiling(400 / the smallest relevant
+# ESS), at least 2 and at most .rocBayesBinormalExtendCap, when the binormal notes' condition holds after the default
+# run; 1 otherwise. The condition is the one the notes check: the convergence note (Rhat above 1.01, or a bulk ESS of t
+# or delta below 400 or not defined) or the tail rule failing on a limit of b at ciLevel. The relevant ESS are the bulk
+# ESS of t and delta and, for each limit of b, min(ESS_T, 20 n_alpha), the ESS at which both parts of its tail rule
+# (ESS_T >= 400, n_alpha >= 20) would pass if both grew in proportion to the draws. An ESS that is not defined counts
+# as 0 (the cap). No extension where more draws cannot help: two distinct values (b is not identified), perfect
+# separation, one case or one control.
+.rocBayesBinormalExtendFactor <- function(model, ciLevel) {
+  if (isTRUE(model$twoValues) || !identical(model$separation, "none") || model$m == 1L || model$n == 1L)
+    return(1L)
+  s <- .rocBayesBinormalSlopeSummary(model, ciLevel)
+  if (!isTRUE(s$rhatHigh) && !s$lowerFew && !s$upperFew)
+    return(1L)
+  series <- model$convergence$series
+  defined <- !is.na(series[, "rhat"])
+  ess <- c(series[defined, "essBulk"], pmin(s$tailEss, 20 * s$tailCount))
+  ess[is.na(ess)] <- 0
+  factor <- if (all(ess > 0)) ceiling(400 / min(ess)) else Inf
+  as.integer(min(.rocBayesBinormalExtendCap, max(2, factor)))
+}
+
+# The default run and its continuation as one run: per chain, the default run's kept draws and then the
+# continuation's, chain after chain, so every summary uses all draws (the warm-up stays excluded).
+.rocBayesBinormalJoin <- function(model, more) {
+  nChains <- model$nChains
+  joinChains <- function(a, b) unlist(lapply(seq_len(nChains), function(k) c(a[model$chain == k], b[more$chain == k])),
+                                      use.names = FALSE)
+  for (name in c("delta", "t", "d", "Mk", "Vk"))
+    model[[name]] <- joinChains(model[[name]], more[[name]])
+  samples <- model$samples + more$samples
+  model$chain <- rep(seq_len(nChains), each = samples)
+  weighted <- function(a, b) (a * model$sweeps + b * more$sweeps) / (model$sweeps + more$sweeps)
+  model$hingeAcceptance <- weighted(model$hingeAcceptance, more$hingeAcceptance)
+  model$sigmaAcceptance <- weighted(model$sigmaAcceptance, more$sigmaAcceptance)
+  model$moveAcceptance <- weighted(model$moveAcceptance, more$moveAcceptance)
+  model$sweeps <- model$sweeps + more$sweeps
+  model$samples <- samples
+  model$state <- more$state
   model
 }
 
@@ -364,10 +461,10 @@
 }
 
 # The state ----
-# The data, the prior width, the samples and the seed ("Chains, warm-up, seeds and states"); the same as the main
-# model's draws.
+# The data, the prior width, the samples and the seed ("Chains, warm-up, seeds and states"), as the main model's
+# draws, and ciLevel, because the tail rule of b at that level is part of the trigger of the extended run (decision T1).
 .rocBayesBinormalDependencies <- function(options) {
-  .rocBayesModelDependencies(options)
+  c(.rocBayesModelDependencies(options), "ciLevel")
 }
 
 # Per marker the sampler's draws, with .setSeedJASP before each marker's sampler (rocBayesBinormalModelState). A
@@ -386,7 +483,8 @@
       info <- results$fits[[marker]]
       .setSeedJASP(options)
       models[[marker]] <- .rocBayesBinormalFitModel(info$cases, info$controls, options[["direction"]],
-                                                    options[["priorWidth"]], options[["samples"]])
+                                                    options[["priorWidth"]], options[["samples"]],
+                                                    ciLevel = options[["ciLevel"]])
       progressbarTick()
     }
   }
@@ -444,7 +542,9 @@
        tailEss = c(lower = lowerRule$ess, upper = upperRule$ess),
        tailCount = c(lower = lowerRule$nAlpha, upper = upperRule$nAlpha),
        rhat = convergence$rhat, rhatHigh = convergence$rhatHigh,
-       separation = model$separation, twoValues = isTRUE(model$twoValues))
+       separation = model$separation, twoValues = isTRUE(model$twoValues),
+       extended = isTRUE(model$extended), samples = model$samples, nChains = model$nChains,
+       heavyTies = isTRUE(model$heavyTies))
 }
 
 # Option check ----
@@ -562,10 +662,17 @@
     table$addFootnote(note$text, colNames = note$col, rowNames = note$row)
 }
 
-# The caveat of every separation note, in the main table and in the slope table (decision 10 of the binormal model):
-# under separation delta mixes slowly in its Cauchy tail, and the MCSE misses it.
-.rocBayesSeparationCaveat <- function()
-  gettext("The credible interval rests on a slowly mixing tail and may be approximate.")
+# The caveat of the main table's separation note (decision S1 of "Decisions (hardening, 2026-12-04)"): the limit on
+# the unbounded side ("upper" or "lower") follows the prior's Cauchy tail, where the linearised MCSE is not calibrated.
+# The other limit and the median get no caveat, and neither does the slope table, whose limits of b behaved well under
+# separation with the interweaving move.
+.rocBayesSeparationCaveat <- function(side = c("upper", "lower")) {
+  side <- match.arg(side)
+  if (side == "upper")
+    gettext("The upper limit follows the prior's tail; it and its MCSE may be approximate.")
+  else
+    gettext("The lower limit follows the prior's tail; it and its MCSE may be approximate.")
+}
 
 # The notes of one slope row ("Notes, summary"): the convergence note (on Rhat); then at most one of the separation
 # note (either side) and the two-distinct-values note, in that order of precedence; then the tail-rule note per limit.
@@ -574,18 +681,26 @@
 .rocBayesBinormalNotes <- function(addNote, s, marker, label, direction = "higher") {
   if (is.na(s$rhat))
     addNote(gettextf("%s: Rhat is not defined, because every series behind the row is constant.", label), "rhat", marker)
+  else if (isTRUE(s$rhatHigh) && isTRUE(s$extended) && isTRUE(s$heavyTies))
+    # Decision T1: the extended run still falls short on heavily tied data; the note gives the cause.
+    addNote(gettextf("%s: the chains of the binormal model may not have converged (Rhat above 1.01, or fewer than 400 effective draws to judge it); most values are tied, so the binormal model mixes slowly. Increase the number of samples.",
+                     label), "rhat", marker)
   else if (isTRUE(s$rhatHigh))
     addNote(gettextf("%s: the chains of the binormal model may not have converged (Rhat above 1.01, or fewer than 400 effective draws to judge it). Increase the number of samples.",
                      label), "rhat", marker)
 
+  # Decision T1: the samples actually used, when the run was extended.
+  if (isTRUE(s$extended))
+    addNote(.rocBayesBinormalSamplesText(label, s$samples, s$nChains, s$heavyTies), "marker", marker)
+
   if (identical(s$separation, "upper") || identical(s$separation, "lower")) {
     casesHigh <- identical(s$separation, "upper") != identical(direction, "lower")
     text <- if (casesHigh)
-      gettextf("%1$s: no case value lies below a control value, so the data say little about b; its interval mostly follows the prior. %2$s",
-               label, .rocBayesSeparationCaveat())
+      gettextf("%s: no case value lies below a control value, so the data say little about b; its interval mostly follows the prior.",
+               label)
     else
-      gettextf("%1$s: no case value lies above a control value, so the data say little about b; its interval mostly follows the prior. %2$s",
-               label, .rocBayesSeparationCaveat())
+      gettextf("%s: no case value lies above a control value, so the data say little about b; its interval mostly follows the prior.",
+               label)
     addNote(text, "marker", marker)
   } else if (isTRUE(s$twoValues))
     addNote(gettextf("%s: the marker has only two distinct values, so the data cannot determine b; its interval follows the prior.",
@@ -599,13 +714,26 @@
                      label), "marker", marker)
 }
 
+# The samples note of an extended binormal run (decision T1), with the chains and samples per chain of the run. The
+# slope table shows it; with only the binormal plot on, the AUC table shows it, as it does the plot's band note.
+.rocBayesBinormalSamplesText <- function(label, samples, nChains, heavyTies) {
+  samplesText <- formatC(as.integer(samples), format = "d", big.mark = ",")
+  if (isTRUE(heavyTies))
+    gettextf("%1$s: most values are tied, so the binormal model was run longer: %2$d chains of %3$s samples each.",
+             label, as.integer(nChains), samplesText)
+  else
+    gettextf("%1$s: the binormal model mixed slowly, so it was run longer: %2$d chains of %3$s samples each.",
+             label, as.integer(nChains), samplesText)
+}
+
 # The band note of the AUC table ("Notes (Bayesian)"): with the plot and its band on, when S alpha / 2 < 20, with S =
-# 4 x samples, the binormal model's draws. The band is drawn either way.
-.rocBayesBinormalBandFew <- function(options) {
+# 4 x samples, the binormal model's draws; samples is the samples per chain the binormal model used (more than
+# options$samples when its run was extended, decision T1). The band is drawn either way.
+.rocBayesBinormalBandFew <- function(options, samples = options[["samples"]]) {
   if (!isTRUE(options[["binormalPlot"]]) || !isTRUE(options[["binormalPlotBand"]]))
     return(FALSE)
   alpha <- 1 - options[["binormalPlotBandLevel"]]
-  S <- .rocBayesChains * options[["samples"]]
+  S <- .rocBayesChains * samples
   S * alpha / 2 < 20
 }
 
