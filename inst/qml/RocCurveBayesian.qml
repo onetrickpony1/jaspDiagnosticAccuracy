@@ -56,7 +56,7 @@ Form
 			name:				"tests"
 			title:				qsTr("Test Variables")
 			allowedColumns:		["scale", "ordinal"]
-			info:				qsTr("One or more markers (scale or ordinal). Each marker gets its own row and its own plots. Each marker uses the rows where the outcome and that marker are both present. An ordinal marker with text labels uses its level order (1, 2, ...), and a footnote says so. Infinite values in a marker are treated as missing for that marker, with a footnote.")
+			info:				qsTr("One or more markers (scale or ordinal). Each marker gets its own rows and plots; the ROC plot shows all markers together. Each marker uses the rows where the outcome and that marker are both present. An ordinal marker with text labels uses its level order (1, 2, ...), and a footnote says so. Infinite values in a marker are treated as missing for that marker, with a footnote.")
 		}
 	}
 
@@ -123,7 +123,7 @@ Form
 		{
 			name:				"ciLevel"
 			label:				qsTr("Credible interval")
-			info:				qsTr("The level of the central credible interval of the AUC in the table and of the band in the ROC plot. The default is 95%.")
+			info:				qsTr("The level of every central credible interval in the tables, and of the band in the ROC plot. The default is 95%.")
 		}
 	}
 
@@ -136,7 +136,7 @@ Form
 		{
 			name:				"bayesianBootstrapTable"
 			label:				qsTr("AUC without a distributional model (Bayesian bootstrap)")
-			info:				qsTr("A posterior of the AUC that assumes no binormal form: the Bayesian bootstrap reweights the observed cases and controls, with ties counted one half. Its mean is the sample AUC. It can differ from the model's AUC in the main table.")
+			info:				qsTr("A posterior of the AUC that assumes no binormal form: the Bayesian bootstrap reweights the observed cases and controls, with ties counted one half. Its mean is the sample AUC. It can differ from the model's AUC in the main table; the help page explains why.")
 		}
 
 		CheckBox
@@ -314,7 +314,7 @@ Form
 			min:				0.1
 			max:				10000
 			fieldWidth:			60
-			info:				qsTr("The first parameter of the Beta prior, from 0.1 to 10,000, on the sensitivity, the specificity and the sample prevalence in the cut-off table; PPV, NPV, the likelihood ratios and Youden's J follow from these. a = b = 1 is the uniform prior (the default); a = b = 0.5 is Jeffreys' prior. Enabled when the cut-off table is on and the cut-off is the one chosen on these data.")
+			info:				qsTr("The first parameter of the Beta prior, from 0.1 to 10,000, on the sensitivity, the specificity and the sample prevalence in the cut-off table; PPV, NPV, the likelihood ratios and Youden's J follow from these. a = b = 1 is the uniform prior (the default); a = b = 0.5 is Jeffreys' prior. Enabled when the cut-off table is on, unless the cut-off is the best cut-off in the population.")
 		}
 
 		DoubleField
@@ -325,7 +325,7 @@ Form
 			min:				0.1
 			max:				10000
 			fieldWidth:			60
-			info:				qsTr("The second parameter of the Beta prior, from 0.1 to 10,000, on the sensitivity, the specificity and the sample prevalence in the cut-off table; PPV, NPV, the likelihood ratios and Youden's J follow from these. a = b = 1 is the uniform prior (the default); a = b = 0.5 is Jeffreys' prior. Enabled when the cut-off table is on and the cut-off is the one chosen on these data.")
+			info:				qsTr("The second parameter of the Beta prior, from 0.1 to 10,000, on the sensitivity, the specificity and the sample prevalence in the cut-off table; PPV, NPV, the likelihood ratios and Youden's J follow from these. a = b = 1 is the uniform prior (the default); a = b = 0.5 is Jeffreys' prior. Enabled when the cut-off table is on, unless the cut-off is the best cut-off in the population.")
 		}
 	}
 	// End of the cut-off table.
@@ -450,7 +450,7 @@ Form
 		{
 			name:				"monteCarloError"
 			label:				qsTr("Monte Carlo error")
-			info:				qsTr("Adds a column with the Monte Carlo standard error (MCSE) to the AUC table, the Bayesian bootstrap tables and the cut-off table. In the AUC table it is the largest MCSE of the median AUC and its two credible limits.")
+			info:				qsTr("Adds a column with the Monte Carlo standard error (MCSE) to the AUC table, the Bayesian bootstrap tables, the cut-off table and the binormal slope table. In the AUC table it is the largest MCSE of the median AUC and its two credible limits.")
 		}
 	}
 
