@@ -1,8 +1,8 @@
 Package: jaspDiagnosticAccuracy
 Type: Package
 Title: Diagnostic Accuracy
-Version: 0.1.1
-Date: 2026-11-27
+Version: 0.2.0
+Date: 2026-12-15
 Author: onetrickpony1
 Maintainer: onetrickpony1 <311002920+onetrickpony1@users.noreply.github.com>
 Website: https://github.com/onetrickpony1/jaspDiagnosticAccuracy

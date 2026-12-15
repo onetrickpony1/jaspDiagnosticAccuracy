@@ -8,12 +8,12 @@ The order comes from two things: what users ask for most, and the gaps found in 
 
 | Release | Theme | Planned |
 |---|---|---|
-| 0.2.0 | The Bayesian ROC Curve, plus the classical fixes on `dev` | early December 2026 |
-| 0.3.0 | Intervals on every estimate, and support for STARD reporting | mid-December 2026 |
-| 0.4.0 | Choosing and checking a cut-off | mid-December 2026 |
-| 0.5.0 | More from one ROC curve | late December 2026 |
-| 0.6.0 | Comparing tests | late December 2026 |
-| Later | Larger designs, each with its own spec | from January 2027 |
+| 0.2.0 | The Bayesian ROC Curve, plus the classical fixes on `dev` | release candidate; released when the maintainer decides |
+| 0.3.0 | Intervals on every estimate, and support for STARD reporting | late December 2026 |
+| 0.4.0 | Choosing and checking a cut-off | early January 2027 |
+| 0.5.0 | More from one ROC curve | late January 2027 |
+| 0.6.0 | Comparing tests | February 2027 |
+| Later | Larger designs, each with its own spec | from March 2027 |
 
 The dates are targets, not promises. Each release takes a few days to build and validate; the long validation runs set the pace. Where a feature has a sensible Bayesian counterpart, it is listed with the release.
 
@@ -28,9 +28,9 @@ A second analysis, based on the latent normal model of JASP's Bayesian Mann-Whit
 | Bayesian bootstrap table and paired comparison of markers | on `dev` |
 | Cut-off table | on `dev` |
 | Binormal slope and plot (unequal-variance latent normal model) | on `dev` |
-| Hardening | on `dev`; one validation run left |
-| Help page and documentation | after hardening |
-| Release | when the maintainer decides, after the help page |
+| Hardening | on `dev` |
+| Help page and documentation | on `dev` |
+| Release | release candidate; released when the maintainer decides |
 
 **The binormal slope.** The two groups' latent scores may have different spreads, so the slope is a model parameter with a prior and a posterior. An earlier version estimated it from the bootstrapped ROC curve; with small samples its intervals were too narrow, so it was replaced. Over 24 simulated settings with 100 or 300 cases and as many controls, the new model's 95% intervals covered the true slope 95.0% of the time.
 
@@ -44,9 +44,9 @@ A second analysis, based on the latent normal model of JASP's Bayesian Mann-Whit
 - Bug #29: a cut-off table footnote without its marker.
 - Issue #23: the macOS module file has to be tried in JASP.
 
-**After this release:** listing in the JASP Module Library (#24).
-
 ## 0.3.0: intervals and STARD reporting
+
+Once 0.2.0 is released: listing in the JASP Module Library (#24).
 
 1. **Intervals on every estimate at a cut-off** (#11): PPV, NPV, the likelihood ratios, accuracy, Youden's J and the threshold. The Wilson interval for sensitivity and specificity (#10). The diagnostic odds ratio with its interval, as one more column (#31).
 2. **Support for STARD reporting.** STARD 2015 is the reporting guideline for diagnostic accuracy studies. Most of its items describe how the study was designed and run, and only the paper can meet them. The module covers the items that come from the data:
