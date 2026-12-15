@@ -365,6 +365,7 @@ bmPlotObject <- function(info, model, options) {
   fake$error <- NULL
   fake$setError <- function(e) fake$error <- e
   bmFillPlot(fake, info, model, options)
+  fake$plotObject <- materializePlot(fake$plotObject)
   fake
 }
 

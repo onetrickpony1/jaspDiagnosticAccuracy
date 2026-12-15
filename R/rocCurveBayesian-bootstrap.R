@@ -208,8 +208,9 @@
 }
 
 .rocBayesBootstrapState <- function(jaspResults, options) {
-  if (!is.null(jaspResults[["rocBayesBootstrapState"]]))
-    return(jaspResults[["rocBayesBootstrapState"]]$object)
+  restored <- .rocReadState(jaspResults, "rocBayesBootstrapState")
+  if (!is.null(restored))
+    return(restored)
 
   results <- .rocBayesGetFits(jaspResults)
   usable  <- Filter(function(marker) is.null(results$fits[[marker]]$problem), results$markers)
@@ -226,10 +227,7 @@
     }
   }
 
-  state <- createJaspState(draws)
-  state$dependOn(.rocBayesBootstrapDependencies(options))
-  jaspResults[["rocBayesBootstrapState"]] <- state
-  draws
+  .rocWriteState(jaspResults, "rocBayesBootstrapState", draws, .rocBayesBootstrapDependencies(options))
 }
 
 # The too-few-tail-draws note ("Notes (Bayesian)"), for the limits of independent draws that rest on few draws
@@ -490,8 +488,9 @@
 # The state: the D draws and exact summaries of every pair, and the rows used ("Seeds and states"). Same
 # dependencies as the bootstrap state.
 .rocBayesComparisonState <- function(jaspResults, dataset, options) {
-  if (!is.null(jaspResults[["rocBayesComparisonState"]]))
-    return(jaspResults[["rocBayesComparisonState"]]$object)
+  restored <- .rocReadState(jaspResults, "rocBayesComparisonState")
+  if (!is.null(restored))
+    return(restored)
 
   results <- .rocBayesGetFits(jaspResults)
   markers <- results$markers
@@ -543,10 +542,7 @@
     }
   }
 
-  state <- createJaspState(out)
-  state$dependOn(.rocBayesBootstrapDependencies(options))
-  jaspResults[["rocBayesComparisonState"]] <- state
-  out
+  .rocWriteState(jaspResults, "rocBayesComparisonState", out, .rocBayesBootstrapDependencies(options))
 }
 
 # Paired comparison table ----

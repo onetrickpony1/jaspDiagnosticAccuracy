@@ -50,19 +50,21 @@
   jaspBase::createMixedRow(value, "number", list(sprintf("dp:%d", as.integer(digits))))
 }
 
-# The widths of the runs of flagged widths in a note: "from {r1} to {r2}" or "at {r1}", joined by commas and a final
-# "and" ("Robustness check", How the plot shows it).
+# The flagged widths in a note: "prior width {r1}" for one width, else "prior widths {runs}", each run "{r1}" or
+# "{r1} to {r2}", joined by commas and a final "and" ("Robustness check", How the plot shows it).
 .rocBayesWidthRuns <- function(runs) {
   fmt <- function(r) trimws(formatC(r, format = "fg", digits = 3))
+  if (nrow(runs) == 1 && runs$from[1] == runs$to[1])
+    return(gettextf("prior width %s", fmt(runs$from[1])))
   parts <- vapply(seq_len(nrow(runs)), function(i) {
     if (runs$from[i] == runs$to[i])
-      gettextf("at %s", fmt(runs$from[i]))
+      fmt(runs$from[i])
     else
-      gettextf("from %1$s to %2$s", fmt(runs$from[i]), fmt(runs$to[i]))
+      gettextf("%1$s to %2$s", fmt(runs$from[i]), fmt(runs$to[i]))
   }, character(1))
-  if (length(parts) == 1)
-    return(parts)
-  gettextf("%1$s and %2$s", paste(parts[-length(parts)], collapse = ", "), parts[length(parts)])
+  if (length(parts) > 1)
+    parts <- gettextf("%1$s and %2$s", paste(parts[-length(parts)], collapse = ", "), parts[length(parts)])
+  gettextf("prior widths %s", parts)
 }
 
 # The summary of one marker ----
@@ -170,7 +172,7 @@
         robust <- .rocBayesRobustnessResult(jaspResults, options, marker, model)
         runs <- robust$flaggedRuns[[alternative]]
         if (!is.null(runs) && nrow(runs) > 0)
-          addNote(gettextf("%1$s: the robustness check at prior widths %2$s rests on few effective posterior draws and may be imprecise. Increase the number of samples.",
+          addNote(gettextf("%1$s: the robustness check at %2$s rests on few effective posterior draws and may be imprecise. Increase the number of samples.",
                            label, .rocBayesWidthRuns(runs)), "bf", marker)
         if (isTRUE(robust$levelUncertain[[alternative]])) {
           kind <- switch(row$veryLarge, strong = gettext("very large"), unreliable = gettext("unreliable"),

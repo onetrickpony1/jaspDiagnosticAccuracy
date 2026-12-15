@@ -1,17 +1,18 @@
 # jaspDiagnosticAccuracy
 
-A community JASP module for ROC curves and diagnostic accuracy. It has one analysis, ROC Curve: the AUC with DeLong standard errors, cut-off tables, ROC and threshold plots, and a paired comparison of AUCs. These notes are for anyone who contributes, by hand or with a tool.
+A community JASP module for ROC curves and diagnostic accuracy. It has two analyses. ROC Curve gives the AUC with DeLong standard errors, cut-off tables, ROC and threshold plots, and a paired comparison of AUCs. Bayesian ROC Curve, still experimental, gives the AUC from the latent normal model of JASP's Bayesian Mann-Whitney test, with Bayes factors, plots, a Bayesian bootstrap, a cut-off table and binormal assumption checks. These notes are for anyone who contributes, by hand or with a tool.
 
 ## Layout
 
-- `R/`: the analysis code. `rocCurve.R` has the entry function, the option checks, the data preparation, the flow and the state that keeps the bootstrap AUCs (`.rocBootstrapState`); `rocCurve-computations.R` the fits, counts, cut-offs and the bootstrap draws; `rocCurve-tables.R` the tables; `rocCurve-threshold-digits.R` the significant digits of the thresholds; `rocCurve-plots.R` the plots.
-- `inst/qml/`: the input form (`RocCurve.qml`). Each control's `info` text is its tooltip. The Form's own `info` is not a tooltip: JASP uses it only as the opening text of the help page it builds from the `info` texts. The (i) button shows that built page only when `inst/help/rocCurve.md` is missing or when "Generate markdown files for help" is on in JASP's advanced preferences.
-- `inst/help/rocCurve.md`: the help page, hand-written in the format of JASP's own modules. JASP shows it for the (i) button. It is named after the analysis function (`func: "rocCurve"` in `inst/Description.qml`).
+- `R/`: the analysis code. `rocCurve.R` has the entry function, the option checks, the data preparation, the flow and the state that keeps the bootstrap AUCs (`.rocBootstrapState`); `rocCurve-computations.R` the fits, counts, cut-offs and the bootstrap draws; `rocCurve-tables.R` the tables; `rocCurve-threshold-digits.R` the significant digits of the thresholds; `rocCurve-plots.R` the plots. The Bayesian analysis: `rocCurveBayesian.R` has the entry function, the option checks, the data and the states; `rocCurveBayesian-sampler.R` the latent normal model; `rocCurveBayesian-tables.R` the AUC table; `rocCurveBayesian-plots.R` the plots; `rocCurveBayesian-bootstrap.R` the Bayesian bootstrap and the comparison of markers; `rocCurveBayesian-cutoff.R` the cut-off table; `rocCurveBayesian-binormalModel.R` the binormal model behind the assumption checks.
+- `inst/qml/`: the input forms (`RocCurve.qml` and `RocCurveBayesian.qml`). Each control's `info` text is its tooltip. The Form's own `info` is not a tooltip: JASP uses it only as the opening text of the help page it builds from the `info` texts. The (i) button shows that built page only when the analysis's page in `inst/help/` is missing or when "Generate markdown files for help" is on in JASP's advanced preferences.
+- `inst/help/rocCurve.md` and `inst/help/rocCurveBayesian.md`: the help pages, hand-written in the format of JASP's own modules. JASP shows them for the (i) button. Each is named after its analysis function (`func` in `inst/Description.qml`).
 - `inst/Upgrades.qml`: renames options of older versions in saved files.
-- `tests/testthat/`: the unit tests and their data sets.
-- `dev/validation/`: reference values worked out without the module's code, and the script that checks them against other sources.
+- `tests/testthat/`: the unit tests and their data sets. The tests of the Bayesian analysis are the `test-rocCurveBayesian*.R` files.
+- `dev/validation/`: reference values worked out without the module's code, and the script that checks them against other sources. The `bayes-*` scripts and their results validate the Bayesian analysis (`dev/validation/README.md`, from "Bayesian ROC Curve").
 - `dev/interface.md`: the option names, the statistics and the output names.
-- `examples/`: an example `.jasp` file.
+- `examples/`: example `.jasp` files.
+- `RELEASING.md`: the branches and the release checklist.
 
 ## Running the tests and the validation
 

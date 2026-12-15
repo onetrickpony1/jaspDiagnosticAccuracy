@@ -228,8 +228,9 @@
 # the Bayesian bootstrap after the marker's seed, and the thresholds the criterion chooses on these data (for the
 # note). A marker without a curve gets its problem.
 .rocBayesCutoffState <- function(jaspResults, options) {
-  if (!is.null(jaspResults[["rocBayesCutoffState"]]))
-    return(jaspResults[["rocBayesCutoffState"]]$object)
+  restored <- .rocReadState(jaspResults, "rocBayesCutoffState")
+  if (!is.null(restored))
+    return(restored)
 
   results    <- .rocBayesGetFits(jaspResults)
   estimand   <- .rocBayesCutoffEstimand(options)
@@ -267,10 +268,7 @@
     }
   }
 
-  state <- createJaspState(out)
-  state$dependOn(.rocBayesCutoffStateDependencies(options))
-  jaspResults[["rocBayesCutoffState"]] <- state
-  out
+  .rocWriteState(jaspResults, "rocBayesCutoffState", out, .rocBayesCutoffStateDependencies(options))
 }
 
 # Summaries ----

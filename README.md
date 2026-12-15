@@ -13,9 +13,9 @@
 
 <img src='inst/icons/diagnosticAccuracy.svg' width='148' height='112' align='right'/>
 
-**JASP Diagnostic Accuracy module** is a community add-on module for JASP. It has one analysis, **ROC Curve**, and on `dev` a second one that is still experimental, **Bayesian ROC Curve**. It is not made or endorsed by the JASP team.
+**JASP Diagnostic Accuracy module** is a community add-on module for JASP. It has two analyses: **ROC Curve**, and **Bayesian ROC Curve**, which is still experimental. It is not made or endorsed by the JASP team.
 
-**Work in progress** (version 0.1.1): options and output may still change.
+**Work in progress** (version 0.2.0): options and output may still change.
 
 Branches: `main` holds the released version. `dev` is where new features and fixes land first, including ones that are still being checked. Install from `main` or the releases page unless you want to try something early.
 
@@ -101,7 +101,7 @@ Footnotes are few. The AUC table gives the positive level and the direction. Und
 
 ## Analysis: Bayesian ROC Curve (experimental)
 
-**Experimental, on `dev` only.** Options and output may still change, and it is not in a release yet. The help page (the (i) button in JASP) explains the model, the options and the output.
+**Experimental.** It is new in version 0.2.0. Options, output and wording may still change. The help page (the (i) button in JASP) explains the model, the options and the output.
 
 It is in the module's menu under Bayesian. It uses the latent normal model of JASP's Bayesian Mann-Whitney test (van Doorn, Ly, Marsman and Wagenmakers, 2020), with the AUC as a function of the effect size δ and a Cauchy prior on δ whose width you set.
 
@@ -133,7 +133,7 @@ The [releases page](https://github.com/onetrickpony1/jaspDiagnosticAccuracy/rele
 2. Click the **+** icon (top right), choose **Install Local Module** and pick the file. A **Diagnostic Accuracy** button appears in the ribbon.
 3. After a restart of JASP the module may be unticked in the **+** menu, and its button gone from the ribbon. Tick it in the **+** menu, or open a `.jasp` file that uses it.
 
-The Linux file was tested in the JASP 0.99.0 Flatpak and the Windows file in JASP 0.99.0 on Windows 10. The macOS file has not been tested in JASP.
+Of the 0.2.0 files, the Linux file was tested in the JASP 0.98.1 Flatpak and the Windows file in JASP 0.99.0 on Windows 10. The macOS file has not been tested in JASP.
 
 ### As a development module
 
@@ -165,7 +165,7 @@ jaspBase and jaspGraphs come from GitHub. The tests did not need a GitHub token.
 1. Open Menu (☰), Preferences, Advanced. Under "Modules options", tick **Developer mode**.
 2. In the **Development module** section that appears, leave **Enable renv mode** ticked. Paste the path from step 1 into the field next to **Project library:** and enter `jaspDiagnosticAccuracy` as **Module name:**.
 3. On Windows (from an early trial), ticking Developer mode also unticks **Sandbox engines** on the same page. JASP then says the change takes full effect after a restart. Restart JASP before the next step. In the trial, with Sandbox engines ticked, the **Dev: Diagnostic Accuracy** button still appeared, but analyses did not run, the results did not update, and JASP showed no error.
-4. Go back to the main window, click the **+** icon (top right) and choose **Install Developer Module**. A **Dev: Diagnostic Accuracy** button appears in the ribbon. It is greyed out until data is loaded, and it opens ROC Curve.
+4. Go back to the main window, click the **+** icon (top right) and choose **Install Developer Module**. A **Dev: Diagnostic Accuracy** button appears in the ribbon. It is greyed out until data is loaded, and it opens a menu with the two analyses: ROC Curve under Classical and ROC Curve (experimental) under Bayesian.
 
 On Windows (from an early trial), after each restart of JASP, choose **Install Developer Module** again. JASP keeps the path and the module name.
 
@@ -212,13 +212,13 @@ The Bayesian analysis is checked against references worked out without the modul
 
 | What was checked | Against | Result |
 |---|---|---|
-| Bayes factors, posterior quantiles of δ and the AUC, and the robustness curve | an exact calculation of the rank likelihood by quadrature (`bayes-exact.R`), itself checked against closed forms (N = 2, one case), the sum over all orders, and brute-force Monte Carlo | all 422 gates of the run of 2 December 2026 passed |
+| Bayes factors, posterior quantiles of δ and the AUC, and the robustness curve | an exact calculation of the rank likelihood by quadrature (`bayes-exact.R`), itself checked against closed forms (N = 2, one case), the sum over all orders, and brute-force Monte Carlo | all 422 gates of the run of 2 December 2026 passed. That run predates the extra move the sampler makes under perfect separation (4 December 2026); separated data were checked again only in the hardening runs of 4 December |
 | Bayesian bootstrap of the AUC and the paired comparison | the exact posterior mean and variance, a brute-force sum, a per-draw loop, and ROCnReg's Bayesian bootstrap | all 169 gates passed, most to 1e-12 |
 | Cut-off table: the chosen threshold, sensitivity, specificity, PPV, NPV, likelihood ratios and J | a loop over every threshold, ROCnReg, and the exact Beta posteriors by `qbeta` and numerical integration | all 565 gates of the final run passed |
 | Binormal slope b and δ of the unequal-variance model | a quadrature of the exact posterior, 7 data sets, 20 seeds each | all 840 estimates within 4 Monte Carlo standard errors, including the data set with perfectly separated classes, where the sampler adds an extra move (rerun of 4 December 2026) |
 | Coverage of the 95% credible interval of b | 24 simulated settings with 100 or 300 per group, 2,000 data sets each | 94.1% to 95.9%, 95.0% pooled |
 
-Report-only checks of the binormal model (simulation-based calibration, a comparison with Stan, coverage at small n and with rating categories, and running times) are in [`dev/validation/README.md`](dev/validation/README.md); the comparison with maximum likelihood runs before the release.
+Report-only checks of the binormal model (simulation-based calibration, a comparison with Stan, coverage at small n and with rating categories, a comparison with maximum likelihood at large n, and running times) are in [`dev/validation/README.md`](dev/validation/README.md).
 
 ## Known differences from pROC
 
