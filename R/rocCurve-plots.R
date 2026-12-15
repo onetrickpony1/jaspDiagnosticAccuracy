@@ -18,13 +18,13 @@
 # Plot objects ----
 # JASP keeps the object of every plot in the analysis state, to redraw the plot at another size or after plot
 # editing, and saves that state after each run. A ggplot keeps the environments its layers, scales and functions were
-# made in, and with ggplot2 4 these reach far beyond the plot's own data. With the R packages of the JASP 0.98.1
-# Flatpak each plot object of this module came to about 200 MB for the aSAH data, and in JASP the saved state of one
-# analysis passed 1 GB, which made every run slow to start and to stop. So the module keeps a plot as a recipe where
-# JASP can draw one (jaspGraphs::createJaspPlotRecipe, drawn by jaspBase): the name of the function that builds the
-# plot and the data it draws, nothing else. Where it cannot, the state keeps the plot itself, built by the same
-# function from its data alone, so it holds no frame of the analysis (no jaspResults, options or model draws). The
-# plot is built here in both cases, so that an error shows as the plot's error.
+# made in, and these can reach far beyond the plot's own data (with ggplot2 4 and the R packages of the JASP 0.98.1
+# Flatpak, about 200 MB per plot object for the aSAH data; in JASP the saved state of one analysis passed 1 GB). So
+# each plot is built by a function from the data it draws only, which keeps no frame of the analysis (no jaspResults,
+# options or model draws) and can make the plot object much smaller (not always: ggplot2's own share remains). With
+# versions of jaspBase and jaspGraphs that support plot recipes (jaspGraphs::createJaspPlotRecipe, drawn by
+# jaspBase), the state keeps a recipe instead: the name of that function and the data, a few KB. Which path applies depends on the jaspBase and jaspGraphs that are
+# loaded, not on the JASP version. The plot is built here in both cases, so that an error shows as the plot's error.
 .rocPlotRecipes <- function() {
   exists("createJaspPlotRecipe", envir = asNamespace("jaspGraphs"), inherits = FALSE) &&
     exists("decodeplot.jaspPlotRecipe", envir = asNamespace("jaspBase"), inherits = FALSE)
@@ -47,7 +47,10 @@
 # jaspPlot::initEnvName), and keeps the slot names of the plots it restores from the previous run. When JASP replaces
 # an R process that was slow to stop, a plot made in the new process can get the slot of a restored plot, and then
 # shows that plot's object before it is filled. A new plot is therefore never taken as filled because it holds an
-# object. A plot restored from the previous run, whose options did not change, keeps its object.
+# object. A plot restored from the previous run, whose options did not change, keeps its object. Filling the new plot
+# also writes into the shared slot, so the kept plot then holds the new plot's object: its image stays right, but a
+# resize, plot editing or a saved state uses the wrong object. The cause is in jaspBase and the module cannot
+# prevent it.
 .rocPlotToFill <- function(plot, key, created) {
   key %in% created || is.null(plot$plotObject)
 }
