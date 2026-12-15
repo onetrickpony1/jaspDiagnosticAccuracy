@@ -37,8 +37,8 @@ Description
 	}
 	Analysis
 	{
-		title	: qsTr("Bayesian ROC Curve")
-		menu	: qsTr("ROC Curve")
+		title	: qsTr("Bayesian ROC Curve (experimental)")
+		menu	: qsTr("ROC Curve (experimental)")
 		func: "rocCurveBayesian"
 		qml: "RocCurveBayesian.qml"
 	}
