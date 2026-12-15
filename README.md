@@ -133,7 +133,7 @@ The [releases page](https://github.com/onetrickpony1/jaspDiagnosticAccuracy/rele
 2. Click the **+** icon (top right), choose **Install Local Module** and pick the file. A **Diagnostic Accuracy** button appears in the ribbon.
 3. After a restart of JASP the module may be unticked in the **+** menu, and its button gone from the ribbon. Tick it in the **+** menu, or open a `.jasp` file that uses it.
 
-Of the 0.1.1 files, the Linux file was tested in the JASP 0.99.0 Flatpak and the Windows file in JASP 0.99.0 on Windows 10. The macOS file has not been tested in JASP.
+Of the 0.2.0 files, the Linux file was tested in the JASP 0.98.1 Flatpak and the Windows file in JASP 0.99.0 on Windows 10. The macOS file has not been tested in JASP.
 
 ### As a development module
 
@@ -165,7 +165,7 @@ jaspBase and jaspGraphs come from GitHub. The tests did not need a GitHub token.
 1. Open Menu (☰), Preferences, Advanced. Under "Modules options", tick **Developer mode**.
 2. In the **Development module** section that appears, leave **Enable renv mode** ticked. Paste the path from step 1 into the field next to **Project library:** and enter `jaspDiagnosticAccuracy` as **Module name:**.
 3. On Windows (from an early trial), ticking Developer mode also unticks **Sandbox engines** on the same page. JASP then says the change takes full effect after a restart. Restart JASP before the next step. In the trial, with Sandbox engines ticked, the **Dev: Diagnostic Accuracy** button still appeared, but analyses did not run, the results did not update, and JASP showed no error.
-4. Go back to the main window, click the **+** icon (top right) and choose **Install Developer Module**. A **Dev: Diagnostic Accuracy** button appears in the ribbon. It is greyed out until data is loaded, and it opens ROC Curve.
+4. Go back to the main window, click the **+** icon (top right) and choose **Install Developer Module**. A **Dev: Diagnostic Accuracy** button appears in the ribbon. It is greyed out until data is loaded, and it opens a menu with the two analyses: ROC Curve under Classical and ROC Curve (experimental) under Bayesian.
 
 On Windows (from an early trial), after each restart of JASP, choose **Install Developer Module** again. JASP keeps the path and the module name.
 
