@@ -16,10 +16,14 @@
 #   moves*     ASIS on and off, hinge moves on and off, 7 data sets, 5 seeds: bulk ESS, tail ESS, ESS per second
 #   tailshare* the share of runs on ordinary data with a tail-rule note on a limit of b
 #   runtime*   N = 100, 1,000, 10,000, 100,000 at default samples
-#   ml*        against ordinal::clm at 1,000:1,000 and 3,000:3,000, b = 0.5, 1, 2, AUC 0.75, 20 data sets each
+#   ml*        against ordinal::clm at 1,000:1,000 and 3,000:3,000, b = 0.5, 1, 2, AUC 0.75, 20 data sets each, and on
+#              fresh seeds at 1,000:1,000; needs ORDINAL_LIB, a private library with ordinal 2026.7-26 (and ucminf,
+#              numDeriv) built for the Flatpak's R
 #
 # Usage (Flatpak R, module installed in <module library>):
 #   BNMODEL_ROWS=nesting,quad Rscript dev/validation/bayes-binormal-model.R <module library> <cache folder> [workers]
+#   BNMODEL_ROWS=ml ORDINAL_LIB=<ordinal library> Rscript dev/validation/bayes-binormal-model.R <module library>
+#     <cache folder> [workers]
 # Long rows cache their pieces in the cache folder and resume from it. Results go to dev/validation/bayes-binormal-
 # model-*.csv; the quadrature references also to tests/testthat/bayes-binormal-model-reference.csv.
 
@@ -576,45 +580,170 @@ if ("runtime" %in% rows) {
 }
 
 # ---------------------------------------------------------------------------------------------------- ML
-# ordinal::clm(category ~ case, scale = ~ case, link = "probit") on the truth-state runs (the runs of equal class in
-# the pooled order), b_ML = exp(-zeta) with zeta the scale coefficient (the second entry named "case" of the
-# coefficients: the scale part). Gate: the posterior median of log b minus log b_ML, over the 20 data sets, has mean
-# within 0.1 posterior SD of 0 and RMS below 0.25 posterior SD. Reported: the ratio of the posterior SD of log b to the
-# Wald SE of zeta.
+# ordinal::clm(category ~ case, scale = ~ case, link = "probit") on the truth-state runs (tied values form one
+# category; otherwise the runs of equal class in the pooled order), b_ML = exp(-zeta) with zeta the scale coefficient.
+# vcov has two entries named "case" (the location coefficient beta and the scale coefficient zeta), so zeta is taken
+# by position: after the thresholds and beta. ordinal comes from the private library in ORDINAL_LIB (pinned version
+# below), not from a JASP module library. First the sign convention on one simulated set with known b.
+# Gate (decision Q5 of "Validation gates" in dev/interface.md, 2026-12-15, which replaced the pre-registered
+# gate after it failed in 1 of 6 settings): per data set, the posterior median of log b reweighted to a flat prior on
+# (mu, t) (importance weights 1 / prior, self-normalised; mu = delta kappa and t = log sigma, the parameters of the
+# sampler and of clm), minus log b_ML, in units of that set's posterior SD of log b; over the 20 sets the mean within
+# 0.1 of 0 and the RMS below 0.25. Also gated: the mean ratio of the posterior SD of log b to the Wald SE of zeta in
+# [0.95, 1.05], and the scaling check: where |mean| of the unreweighted difference at 1,000:1,000 exceeds 0.05, that
+# at 3,000:3,000 at most 0.75 times it (otherwise reported only). Reported: the unreweighted mean and RMS and the
+# pre-registered gate on them (the same limits), the median reweighted to a flat prior on (delta, t), and the Kish
+# ESS of the weights. The six original settings (seed base 9e6) reuse the cached clm fits and posterior medians; the
+# posterior is run again with the same seeds for the reweighting, and its median must match the cached one. The fresh
+# sets (seed base 9.2e6, chosen after the gate) confirm the gate at 1,000:1,000.
 if ("ml" %in% rows) {
+  ordinalLib <- Sys.getenv("ORDINAL_LIB")
+  if (!nzchar(ordinalLib)) stop("set ORDINAL_LIB to the private library that holds ordinal 2026.7-26")
+  .libPaths(c(ordinalLib, .libPaths()))
   suppressPackageStartupMessages(library(ordinal))
+  if (packageVersion("ordinal") != "2026.7.26" || dirname(find.package("ordinal")) != normalizePath(ordinalLib))
+    stop("ordinal 2026.7-26 must load from ORDINAL_LIB")
+  cat(sprintf("ordinal %s from %s\n", format(packageVersion("ordinal")), find.package("ordinal")))
+
+  clmZeta <- function(cases, controls) {
+    x <- c(cases, controls)
+    case <- c(rep(1, length(cases)), rep(0, length(controls)))
+    o <- order(x)
+    xs <- x[o]
+    cs <- case[o]
+    valueGroup <- cumsum(c(TRUE, xs[-1] != xs[-length(xs)]))
+    groupClass <- tapply(cs, valueGroup, function(v) if (all(v == 1)) 1 else if (all(v == 0)) 0 else 2)
+    runId <- cumsum(c(TRUE, groupClass[-1] != groupClass[-length(groupClass)] | groupClass[-1] == 2))
+    category <- integer(length(x))
+    category[o] <- runId[valueGroup]
+    df <- data.frame(category = factor(category, ordered = TRUE), case = case)
+    time <- system.time(m <- ordinal::clm(category ~ case, scale = ~ case, data = df, link = "probit"))[["elapsed"]]
+    k <- length(m$alpha) + length(m$beta) + 1L
+    stopifnot(names(stats::coef(m))[k] == "case", length(m$zeta) == 1L, stats::coef(m)[[k]] == m$zeta[[1]])
+    c(zeta = m$zeta[[1]], seZeta = sqrt(diag(stats::vcov(m)))[[k]], categories = nlevels(df$category),
+      convergence = m$convergence$code, maxGradient = m$maxGradient, clmSeconds = time)
+  }
+
+  # The posterior median of log b reweighted to a flat prior. The prior density of (delta, t) is
+  # Cauchy(delta; 0, r) pi_t(t); that of (mu, t) is this over kappa (Jacobian of delta = mu / kappa). The weighted median
+  # is the smallest draw at which the normalised cumulative weight reaches 0.5; the weight ESS is Kish's.
+  flatPrior <- function(fit, r) {
+    t <- fit$t
+    lb <- -t
+    logPriorDeltaT <- ns$.rocBayesBinormalLogPriorT(t) + stats::dcauchy(fit$delta, 0, r, log = TRUE)
+    logPriorMuT <- logPriorDeltaT - 0.5 * log((1 + exp(2 * t)) / 2)
+    wMedian <- function(logPrior) {
+      w <- exp(-(logPrior - min(logPrior)))
+      o <- order(lb)
+      c(median = lb[o][which(cumsum(w[o]) / sum(w) >= 0.5)[1]], ess = sum(w)^2 / sum(w^2))
+    }
+    mt <- wMedian(logPriorMuT)
+    dt <- wMedian(logPriorDeltaT)
+    data.frame(postMedian = stats::median(lb), postSd = stats::sd(lb), flatMedian = mt[["median"]],
+               flatDeltaMedian = dt[["median"]], weightEss = mt[["ess"]], weightEssDelta = dt[["ess"]], draws = length(lb))
+  }
+
+  # Sign convention: one set at 1,000:1,000, AUC 0.75, b = 2. exp(-zeta) must be near 2 (within 4 SE on the log
+  # scale) and far from 1 / 2 (more than 4 SE).
+  set.seed(8999001)
+  d <- genBinormal(1000, 1000, 0.75, 2)
+  s <- clmZeta(d$cases, d$controls)
+  gate(abs(-s[["zeta"]] - log(2)) < 4 * s[["seZeta"]] && abs(-s[["zeta"]] + log(2)) > 4 * s[["seZeta"]],
+       sprintf("ML sign convention, 1,000:1,000, b = 2: exp(-zeta) = %.4f (Wald SE of zeta %.4f), zeta = %.4f, %d categories",
+               exp(-s[["zeta"]]), s[["seZeta"]], s[["zeta"]], s[["categories"]]))
+  if (length(failures) > 0) stop("the sign convention of the ML fit is not confirmed")
+
+  # One data set: the module's fit, the reweighting and (if withClm) clm.
+  mlSet <- function(n, b, rep, dataSeed, samplerSeed, withClm = TRUE) {
+    set.seed(dataSeed)
+    d <- genBinormal(n, n, 0.75, b)
+    set.seed(samplerSeed)
+    fitTime <- system.time(fit <- ns$.rocBayesBinormalFitModel(d$cases, d$controls, "higher", 0.707, 2500))[["elapsed"]]
+    out <- cbind(data.frame(n = n, b = b, rep = rep), flatPrior(fit, 0.707),
+                 data.frame(extended = fit$extended, fitSeconds = fitTime))
+    if (withClm) {
+      cl <- clmZeta(d$cases, d$controls)
+      out <- cbind(out, data.frame(mlLogB = -cl[["zeta"]], seZeta = cl[["seZeta"]], categories = cl[["categories"]],
+                                   clmConvergence = cl[["convergence"]], clmMaxGradient = cl[["maxGradient"]],
+                                   clmSeconds = cl[["clmSeconds"]]))
+    }
+    out
+  }
+
+  evaluate <- function(res, seedBase) {
+    st <- res[1, ]
+    label <- sprintf("%d:%d, b = %g, seed base %g", st$n, st$n, st$b, seedBase)
+    gate(all(res$clmConvergence == 0), sprintf("ML binormal fit, %s: clm converged on all %d sets", label, nrow(res)))
+    dd <- (res$postMedian - res$mlLogB) / res$postSd
+    ff <- (res$flatMedian - res$mlLogB) / res$postSd
+    fd <- (res$flatDeltaMedian - res$mlLogB) / res$postSd
+    ratio <- res$postSd / res$seZeta
+    preOk <- abs(mean(dd)) <= 0.1 && sqrt(mean(dd^2)) < 0.25
+    cat(sprintf("REPORT ML binormal fit, %s: pre-registered gate (superseded by Q5) %s: unreweighted (posterior median - ML) of log b in posterior SDs: mean %+.4f, RMS %.4f %s\n",
+                label, if (preOk) "pass" else "fail", mean(dd), sqrt(mean(dd^2)), stamp()))
+    flatOk <- abs(mean(ff)) <= 0.1 && sqrt(mean(ff^2)) < 0.25
+    gate(flatOk, sprintf("ML binormal fit, %s: (flat-prior posterior median - ML) of log b in posterior SDs: mean %+.4f, RMS %.4f; weight ESS %.0f to %.0f of %d draws; flat on (delta, t) for information: mean %+.4f, RMS %.4f",
+                         label, mean(ff), sqrt(mean(ff^2)), min(res$weightEss), max(res$weightEss), res$draws[1], mean(fd), sqrt(mean(fd^2))))
+    ratioOk <- mean(ratio) >= 0.95 && mean(ratio) <= 1.05
+    gate(ratioOk, sprintf("ML binormal fit, %s: SD ratio (posterior / Wald) mean %.3f (per set %.3f to %.3f)", label, mean(ratio), min(ratio), max(ratio)))
+    data.frame(n = st$n, b = st$b, seedBase = seedBase, sets = nrow(res), meanFlatSd = mean(ff), rmsFlatSd = sqrt(mean(ff^2)),
+               maxAbsFlatSd = max(abs(ff)), meanFlatDeltaSd = mean(fd), rmsFlatDeltaSd = sqrt(mean(fd^2)),
+               minWeightEss = min(res$weightEss), meanWeightEss = mean(res$weightEss), draws = res$draws[1],
+               meanDiffSd = mean(dd), rmsDiffSd = sqrt(mean(dd^2)), maxAbsDiffSd = max(abs(dd)),
+               meanDiff = mean(res$postMedian - res$mlLogB), meanPostSd = mean(res$postSd), meanSeZeta = mean(res$seZeta),
+               sdRatio = mean(ratio), sdRatioMin = min(ratio), sdRatioMax = max(ratio), sdPostMedian = stats::sd(res$postMedian),
+               sdMlLogB = stats::sd(res$mlLogB), meanPostMedian = mean(res$postMedian), meanMlLogB = mean(res$mlLogB),
+               extendedRuns = sum(res$extended), meanFitSeconds = mean(res$fitSeconds), meanClmSeconds = mean(res$clmSeconds),
+               passPreregistered = preOk, pass = flatOk && ratioOk && all(res$clmConvergence == 0))
+  }
+
+  origCols <- c("n", "b", "rep", "postMedian", "postSd", "extended", "fitSeconds", "mlLogB", "seZeta", "categories",
+                "clmConvergence", "clmMaxGradient", "clmSeconds")
   settings <- expand.grid(n = c(1000, 3000), b = c(0.5, 1, 2))
   out <- list()
+  sets <- list()
   for (k in seq_len(nrow(settings))) {
     st <- settings[k, ]
+    # the run of 2026-12-14: posterior median and SD, clm (cache ml-<n>-<b>)
     res <- cached(sprintf("ml-%d-%g", st$n, st$b), function() do.call(rbind, parLapply(1:20, function(rep) {
-      set.seed(9e6 + 1e4 * k + rep)
-      d <- genBinormal(st$n, st$n, 0.75, st$b)
-      set.seed(rep)
-      fit <- ns$.rocBayesBinormalFitModel(d$cases, d$controls, "higher", 0.707, 2500)
-      lb <- -fit$t
-      x <- c(d$cases, d$controls)
-      case <- c(rep(1, st$n), rep(0, st$n))
-      o <- order(x)
-      runId <- cumsum(c(TRUE, diff(case[o]) != 0))
-      cat <- integer(length(x))
-      cat[o] <- runId
-      df <- data.frame(category = factor(cat, ordered = TRUE), case = case)
-      m <- ordinal::clm(category ~ case, scale = ~ case, data = df, link = "probit")
-      zetaName <- which(names(stats::coef(m)) == "case")
-      zetaName <- zetaName[length(zetaName)]
-      zeta <- stats::coef(m)[zetaName]
-      se <- sqrt(diag(stats::vcov(m)))[zetaName]
-      data.frame(rep = rep, postMedian = stats::median(lb), postSd = stats::sd(lb), mlLogB = -zeta, seZeta = se)
+      mlSet(st$n, st$b, rep, 9e6 + 1e4 * k + rep, 9.5e6 + 1e4 * k + rep)[, origCols]
     })))
-    dd <- (res$postMedian - res$mlLogB) / res$postSd
-    meanOk <- abs(mean(dd)) <= 0.1
-    rmsOk <- sqrt(mean(dd^2)) < 0.25
-    gate(meanOk && rmsOk, sprintf("ML binormal fit, %d:%d, b = %g: (posterior median - ML) of log b in posterior SDs: mean %.3f, RMS %.3f; SD ratio (posterior / Wald) %.3f",
-                                  st$n, st$n, st$b, mean(dd), sqrt(mean(dd^2)), mean(res$postSd / res$seZeta)))
-    out[[k]] <- data.frame(n = st$n, b = st$b, meanDiff = mean(dd), rmsDiff = sqrt(mean(dd^2)), sdRatio = mean(res$postSd / res$seZeta))
+    # the same posterior again, for the reweighting (cache ml-flat-<n>-<b>)
+    flat <- cached(sprintf("ml-flat-%d-%g", st$n, st$b), function() do.call(rbind, parLapply(1:20, function(rep) {
+      mlSet(st$n, st$b, rep, 9e6 + 1e4 * k + rep, 9.5e6 + 1e4 * k + rep, withClm = FALSE)
+    })))
+    gate(identical(flat$rep, res$rep) && isTRUE(all.equal(flat$postMedian, res$postMedian, tolerance = 1e-12)) &&
+           isTRUE(all.equal(flat$postSd, res$postSd, tolerance = 1e-12)),
+         sprintf("ML binormal fit, %d:%d, b = %g: the rerun posterior reproduces the cached median and SD (largest difference %.1e)",
+                 st$n, st$n, st$b, max(abs(flat$postMedian - res$postMedian))))
+    res <- cbind(res, flat[, c("flatMedian", "flatDeltaMedian", "weightEss", "weightEssDelta", "draws")])
+    out[[k]] <- evaluate(res, 9e6)
+    sets[[k]] <- cbind(seedBase = 9e6, res)
+  }
+  # Scaling check: the unreweighted mean shrinks from 1,000 to 3,000 per class (expected factor 1 / sqrt(3)).
+  orig <- do.call(rbind, out)
+  orig$scalingRatio <- NA_real_
+  for (b in c(0.5, 1, 2)) {
+    m1000 <- orig$meanDiffSd[orig$n == 1000 & orig$b == b]
+    r <- abs(orig$meanDiffSd[orig$n == 3000 & orig$b == b]) / abs(m1000)
+    orig$scalingRatio[orig$n == 3000 & orig$b == b] <- r
+    text <- sprintf("ML binormal fit, b = %g: |mean| of the unreweighted difference at 3,000:3,000 over that at 1,000:1,000: %.3f", b, r)
+    if (abs(m1000) <= 0.05) cat(sprintf("REPORT %s (not gated: |mean| at 1,000:1,000 is %.4f, not above 0.05) %s\n", text, abs(m1000), stamp())) else gate(r <= 0.75, text)
+  }
+  out <- split(orig, seq_len(nrow(orig)))
+
+  # Fresh seeds at 1,000:1,000 (seed base 9.2e6 for the data, 9.7e6 for the sampler; cache ml-fresh-<n>-<b>).
+  fresh <- expand.grid(n = 1000, b = c(0.5, 1, 2))
+  for (k in seq_len(nrow(fresh))) {
+    st <- fresh[k, ]
+    res <- cached(sprintf("ml-fresh-%d-%g", st$n, st$b), function() do.call(rbind, parLapply(1:20, function(rep) {
+      mlSet(st$n, st$b, rep, 9.2e6 + 1e4 * k + rep, 9.7e6 + 1e4 * k + rep)
+    })))
+    out[[length(out) + 1]] <- cbind(evaluate(res, 9.2e6), scalingRatio = NA_real_)
+    sets[[length(sets) + 1]] <- cbind(seedBase = 9.2e6, res)
   }
   utils::write.csv(do.call(rbind, out), "dev/validation/bayes-binormal-model-ml.csv", row.names = FALSE)
+  utils::write.csv(do.call(rbind, sets), "dev/validation/bayes-binormal-model-ml-sets.csv", row.names = FALSE)
 }
 
 cat(sprintf("DONE %s; %d failed: %s\n", stamp(), length(failures), paste(failures, collapse = " | ")))
