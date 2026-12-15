@@ -212,7 +212,7 @@ The Bayesian analysis is checked against references worked out without the modul
 
 | What was checked | Against | Result |
 |---|---|---|
-| Bayes factors, posterior quantiles of δ and the AUC, and the robustness curve | an exact calculation of the rank likelihood by quadrature (`bayes-exact.R`), itself checked against closed forms (N = 2, one case), the sum over all orders, and brute-force Monte Carlo | all 422 gates of the run of 2 December 2026 passed |
+| Bayes factors, posterior quantiles of δ and the AUC, and the robustness curve | an exact calculation of the rank likelihood by quadrature (`bayes-exact.R`), itself checked against closed forms (N = 2, one case), the sum over all orders, and brute-force Monte Carlo | all 422 gates of the run of 2 December 2026 passed. That run predates the extra move the sampler makes under perfect separation (4 December 2026); separated data were checked again only in the hardening runs of 4 December |
 | Bayesian bootstrap of the AUC and the paired comparison | the exact posterior mean and variance, a brute-force sum, a per-draw loop, and ROCnReg's Bayesian bootstrap | all 169 gates passed, most to 1e-12 |
 | Cut-off table: the chosen threshold, sensitivity, specificity, PPV, NPV, likelihood ratios and J | a loop over every threshold, ROCnReg, and the exact Beta posteriors by `qbeta` and numerical integration | all 565 gates of the final run passed |
 | Binormal slope b and δ of the unequal-variance model | a quadrature of the exact posterior, 7 data sets, 20 seeds each | all 840 estimates within 4 Monte Carlo standard errors, including the data set with perfectly separated classes, where the sampler adds an extra move (rerun of 4 December 2026) |

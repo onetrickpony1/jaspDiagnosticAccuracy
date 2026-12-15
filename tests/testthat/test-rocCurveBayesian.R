@@ -124,9 +124,10 @@ samplerNote <- function(samples)
 # The robustness notes of "Notes (Bayesian)" for the core's robustness result of one marker under a hypothesis.
 widthRunsNote <- function(label, runs) {
   fmt <- function(r) trimws(formatC(r, format = "fg", digits = 3))
-  parts <- ifelse(runs$from == runs$to, paste("at", fmt(runs$from)), paste("from", fmt(runs$from), "to", fmt(runs$to)))
+  parts <- ifelse(runs$from == runs$to, fmt(runs$from), paste(fmt(runs$from), "to", fmt(runs$to)))
   ranges <- if (length(parts) == 1) parts else paste(paste(parts[-length(parts)], collapse = ", "), "and", parts[length(parts)])
-  sprintf("%s: the robustness check at prior widths %s rests on few effective posterior draws and may be imprecise. Increase the number of samples.",
+  ranges <- if (nrow(runs) == 1 && runs$from[1] == runs$to[1]) paste("prior width", ranges) else paste("prior widths", ranges)
+  sprintf("%s: the robustness check at %s rests on few effective posterior draws and may be imprecise. Increase the number of samples.",
           label, ranges)
 }
 levelNote <- function(label, veryLarge)
@@ -390,7 +391,7 @@ test_that("The note is on the right cell, and never on the mixed median, lower a
   expect_identical(unique(notes$text[grepl("limit of the 95%", notes$text)]),
                    "separated: the upper limit of the 95% credible interval rests on few effective draws and may be imprecise. Increase the number of samples.")
   expect_identical(colOf(notes, "the upper limit of the 95%"), "marker")
-  expect_identical(colOf(notes, "robustness check at prior widths"), "bf")
+  expect_identical(colOf(notes, "robustness check at prior width"), "bf")
   expect_identical(colOf(notes, "robustness check passes through"), "bf")
   hanley <- bayesData("hanleyMcNeil")
   notes <- footnoteFrame(getTableElement(runBayes(hanley, bayesOptions("rating", positiveLevel = "positive",
@@ -437,6 +438,18 @@ test_that("Side rule note under H- for the Hanley and McNeil ratings, imprecise-
   core <- coreRow(coreModel(df, "rating", options), "twoSided", 0.95, "BF10")
   expect_true(core$imprecise || core$veryLarge != "none")
   expect_true(any(grepl("rating: the robustness check passes through the Bayes factor of the table", rowNotes(notes, "rating"))))
+})
+
+test_that("Robustness width note: one flagged width is singular, runs and several widths are plural", {
+  widthRuns <- jaspDiagnosticAccuracy:::.rocBayesWidthRuns
+  expect_identical(widthRuns(data.frame(from = 0.0005, to = 0.0005)), "prior width 0.0005")
+  expect_identical(widthRuns(data.frame(from = 0.0005, to = 1.5)), "prior widths 0.0005 to 1.5")
+  expect_identical(widthRuns(data.frame(from = c(0.0005, 0.1, 2), to = c(0.0005, 0.3, 2))),
+                   "prior widths 0.0005, 0.1 to 0.3 and 2")
+  for (runs in list(data.frame(from = 0.0005, to = 0.0005), data.frame(from = c(0.0005, 0.1), to = c(0.01, 0.1))))
+    expect_identical(widthRunsNote("m", runs),
+                     sprintf("m: the robustness check at %s rests on few effective posterior draws and may be imprecise. Increase the number of samples.",
+                             widthRuns(runs)))
 })
 
 test_that("Robustness width note lists the core's runs of flagged widths, and only with the plot on", {
