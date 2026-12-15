@@ -21,6 +21,7 @@
 - Files saved with 0.1.1 open with their settings unchanged. The new option is off and the default interval is still DeLong.
 - Threshold digits on Windows and macOS: the number of significant digits chosen for the thresholds now comes from the exact value of each number on every platform. R on Windows does not print the exact value of a number, and R on macOS (Apple silicon) does not always read a number back exactly, so some thresholds could get one digit too few or too many there. On Linux nothing changes, apart from rare numbers that R read back wrongly.
 - The unit tests run on GitHub Actions on every push to `dev` and `main` and on every pull request to them. A second job runs the validation script with pROC 1.19.0.1 and ROCR 1.0-11 and checks that the reference values are unchanged. The README shows the status of both on `dev`.
+- The module's menu has a heading for each group: ROC Curve is now under "Classical", and the Bayesian ROC Curve under "Bayesian", with a separator between them. In 0.1.1 the menu had ROC Curve only, without a heading.
 - Fixes #29. Cut-off and coordinates tables: notes about a marker's threshold (rounded thresholds, tied thresholds, no threshold for the criterion) now sit on the marker's name, so JASP draws their marker. It draws none on the threshold cells, which are mixed cells.
 
 ## 0.1.1 - 2026-11-27
