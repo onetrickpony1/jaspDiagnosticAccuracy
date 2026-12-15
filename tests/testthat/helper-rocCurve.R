@@ -167,3 +167,9 @@ expectNoFootnoteOnMixedColumn <- function(el, label = "") {
     testthat::expect_false(any(unlist(f[["cols"]]) %in% mixed),
                            label = paste(label, "footnote", substr(paste(unlist(f[["text"]]), collapse = " "), 1, 40), "is not on a mixed column"))
 }
+
+# The plot a stored plot object stands for. Where JASP can draw a plot recipe, the module keeps its plots as recipes
+# (R/rocCurve-plots.R, .rocSetPlotObject), and the recipe is built here into its plot.
+materializePlot <- function(obj) {
+  if (inherits(obj, "jaspPlotRecipe")) jaspGraphs::materializeJaspPlotRecipe(obj) else obj
+}

@@ -673,7 +673,7 @@ test_that("A Bayes factor beyond the double range: the cell is infinite, the plo
 })
 
 # ---------------------------------------------------------------------------------------------------- plots
-plotObj <- function(results, el) results[["state"]][["figures"]][[el[["data"]]]][["obj"]]
+plotObj <- function(results, el) materializePlot(results[["state"]][["figures"]][[el[["data"]]]][["obj"]])
 # The top axis: the identity on delta with ticks at delta = sqrt(2) Phi^-1(AUC), labelled with the AUC, for the AUC
 # values 0.1, 0.25, 0.5, 0.75 and 0.9 that fall inside the delta range of the plot.
 expectAucAxis <- function(g) {

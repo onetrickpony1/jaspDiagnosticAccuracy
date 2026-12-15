@@ -20,6 +20,7 @@
 
 # Main entry point ----
 rocCurveBayesian <- function(jaspResults, dataset, options) {
+  .rocStartRun()
   ready <- options[["outcome"]] != "" && length(options[["tests"]]) > 0
 
   if (ready) {
@@ -84,7 +85,7 @@ rocCurveBayesian <- function(jaspResults, dataset, options) {
 # (.rocFitMarker) gives the counts, the half-count AUC (the "Sample AUC" column), the observed ROC curve and the
 # classical "no ROC curve" texts.
 .rocBayesComputeFits <- function(jaspResults, dataset, options) {
-  if (!is.null(jaspResults[["rocBayesFitsState"]]))
+  if (!is.null(.rocReadState(jaspResults, "rocBayesFitsState")))
     return()
 
   outcome   <- .rocPrepareOutcome(dataset, options)
@@ -107,13 +108,14 @@ rocCurveBayesian <- function(jaspResults, dataset, options) {
     fits[[marker]]$nRemoved  <- fits[[marker]]$nRemoved - infiniteOnly
   }
 
-  state <- createJaspState(list(outcome = outcome, markers = markers, fits = fits, textLevels = textLevels))
-  state$dependOn(.rocBayesDataDependencies)
-  jaspResults[["rocBayesFitsState"]] <- state
+  .rocWriteState(jaspResults, "rocBayesFitsState",
+                 list(outcome = outcome, markers = markers, fits = fits, textLevels = textLevels),
+                 .rocBayesDataDependencies)
+  invisible()
 }
 
 .rocBayesGetFits <- function(jaspResults) {
-  jaspResults[["rocBayesFitsState"]]$object
+  .rocReadState(jaspResults, "rocBayesFitsState")
 }
 
 # The model state ----
@@ -123,8 +125,9 @@ rocCurveBayesian <- function(jaspResults, dataset, options) {
 # computation. A marker without a curve in the classical sense (no case or no control, a constant marker, or a
 # curve pROC could not compute) gets list(problem) and no draws.
 .rocBayesModelState <- function(jaspResults, options) {
-  if (!is.null(jaspResults[["rocBayesModelState"]]))
-    return(jaspResults[["rocBayesModelState"]]$object)
+  models <- .rocReadState(jaspResults, "rocBayesModelState")
+  if (!is.null(models))
+    return(models)
 
   results <- .rocBayesGetFits(jaspResults)
   usable  <- Filter(function(marker) is.null(results$fits[[marker]]$problem), results$markers)
@@ -143,14 +146,11 @@ rocCurveBayesian <- function(jaspResults, dataset, options) {
   for (marker in setdiff(results$markers, usable))
     models[[marker]] <- list(problem = "noCurve")
 
-  state <- createJaspState(models)
-  state$dependOn(.rocBayesModelDependencies(options))
-  jaspResults[["rocBayesModelState"]] <- state
-  models
+  .rocWriteState(jaspResults, "rocBayesModelState", models, .rocBayesModelDependencies(options))
 }
 
 .rocBayesGetModels <- function(jaspResults) {
-  jaspResults[["rocBayesModelState"]]$object
+  .rocReadState(jaspResults, "rocBayesModelState")
 }
 
 # The robustness check of one marker under the hypothesis shown (.rocBayesRobustness), kept in a state per marker
@@ -159,17 +159,15 @@ rocCurveBayesian <- function(jaspResults, dataset, options) {
 # Both the robustness plot and the notes of the AUC table read it.
 .rocBayesRobustnessResult <- function(jaspResults, options, marker, model) {
   stateName <- paste0("rocBayesRobustnessState_", marker)
-  if (!is.null(jaspResults[[stateName]]))
-    return(jaspResults[[stateName]]$object)
+  robust <- .rocReadState(jaspResults, stateName)
+  if (!is.null(robust))
+    return(robust)
 
   alternative <- options[["alternative"]]
   oneSided <- if (alternative == "twoSided") character(0) else alternative
   robust <- .rocBayesRobustness(model, model$bf, oneSided = oneSided)
 
-  state <- createJaspState(robust)
-  state$dependOn(c(.rocBayesModelDependencies(options), "alternative"))
-  jaspResults[[stateName]] <- state
-  robust
+  .rocWriteState(jaspResults, stateName, robust, c(.rocBayesModelDependencies(options), "alternative"))
 }
 
 # The hypothesis names of jaspGraphs and jaspTTests' table titles.

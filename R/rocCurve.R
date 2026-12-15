@@ -17,6 +17,7 @@
 
 # Main entry point ----
 rocCurve <- function(jaspResults, dataset, options) {
+  .rocStartRun()
   ready <- options[["outcome"]] != "" && length(options[["tests"]]) > 0
 
   if (ready) {
@@ -51,6 +52,45 @@ rocCurve <- function(jaspResults, dataset, options) {
       deps <- c(deps, "seed")
   }
   deps
+}
+
+# States ----
+# JASP names the slot that holds a state's object from a counter that starts again in every R process (jaspBase,
+# jaspState::initEnvName), and keeps the slot names of the states it restores from the previous run. When JASP
+# replaces an R process that was slow to stop, a state made in the new process can get the slot of a restored state,
+# so that state then holds the object of the other. Each state object therefore carries the name of its state, and a
+# restored state whose object is not its own counts as missing, so it is computed again. A state read or made in this
+# run is also kept in .rocRunStates until the next run, so a later state that takes its slot cannot change what the
+# rest of this run reads.
+.rocStateTag <- "jaspDiagnosticAccuracyState"
+.rocRunStates <- new.env()
+
+.rocStartRun <- function() {
+  rm(list = ls(.rocRunStates, all.names = TRUE), envir = .rocRunStates)
+}
+
+# The object of the state, or NULL when the state is missing or holds the object of another state.
+.rocReadState <- function(jaspResults, name) {
+  if (exists(name, envir = .rocRunStates, inherits = FALSE))
+    return(get(name, envir = .rocRunStates, inherits = FALSE))
+  state <- jaspResults[[name]]
+  if (is.null(state))
+    return(NULL)
+  value <- state$object
+  if (!identical(attr(value, .rocStateTag), name))
+    return(NULL)
+  assign(name, value, envir = .rocRunStates)
+  value
+}
+
+# Makes the state with its dependencies and returns its object.
+.rocWriteState <- function(jaspResults, name, value, dependencies) {
+  attr(value, .rocStateTag) <- name
+  state <- createJaspState(value)
+  state$dependOn(dependencies)
+  jaspResults[[name]] <- state
+  assign(name, value, envir = .rocRunStates)
+  value
 }
 
 # Option checks ----
@@ -157,7 +197,7 @@ rocCurve <- function(jaspResults, dataset, options) {
 }
 
 .rocComputeFits <- function(jaspResults, dataset, options) {
-  if (!is.null(jaspResults[["rocFitsState"]]))
+  if (!is.null(.rocReadState(jaspResults, "rocFitsState")))
     return()
 
   outcome   <- .rocPrepareOutcome(dataset, options)
@@ -184,16 +224,15 @@ rocCurve <- function(jaspResults, dataset, options) {
     fits[[marker]]$nRemoved  <- fits[[marker]]$nRemoved - infiniteOnly
   }
 
-  state <- createJaspState(list(
+  .rocWriteState(jaspResults, "rocFitsState", list(
     outcome    = outcome,
     markers    = markers,
     values     = values,
     fits       = fits,
     textLevels = textLevels,
     nRows      = length(outcome$y)
-  ))
-  state$dependOn(.rocDataDependencies)
-  jaspResults[["rocFitsState"]] <- state
+  ), .rocDataDependencies)
+  invisible()
 }
 
 # The markers in the order given, each once: a variable listed twice is used once.
@@ -202,7 +241,7 @@ rocCurve <- function(jaspResults, dataset, options) {
 }
 
 .rocGetFits <- function(jaspResults) {
-  jaspResults[["rocFitsState"]]$object
+  .rocReadState(jaspResults, "rocFitsState")
 }
 
 # Bootstrap replicates ----
@@ -211,8 +250,9 @@ rocCurve <- function(jaspResults, dataset, options) {
 # does not draw them again. They depend on the data, the replicates and the seed, not on the level. The seed is
 # set again before each marker, as before, so the replicates of a marker are those of a run without the state.
 .rocBootstrapState <- function(jaspResults, results, options) {
-  if (!is.null(jaspResults[["rocBootState"]]))
-    return(jaspResults[["rocBootState"]]$object)
+  aucs <- .rocReadState(jaspResults, "rocBootState")
+  if (!is.null(aucs))
+    return(aucs)
 
   markers <- Filter(function(marker) {
     info <- results$fits[[marker]]
@@ -230,11 +270,8 @@ rocCurve <- function(jaspResults, dataset, options) {
                           silent = TRUE)
   }
 
-  state <- createJaspState(aucs)
   deps <- c(.rocDataDependencies, "bootstrapSamples", "setSeed")
   if (isTRUE(options[["setSeed"]]))
     deps <- c(deps, "seed")
-  state$dependOn(deps)
-  jaspResults[["rocBootState"]] <- state
-  aucs
+  .rocWriteState(jaspResults, "rocBootState", aucs, deps)
 }

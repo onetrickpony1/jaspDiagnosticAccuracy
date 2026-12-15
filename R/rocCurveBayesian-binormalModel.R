@@ -470,8 +470,9 @@
 # Per marker the sampler's draws, with .setSeedJASP before each marker's sampler (rocBayesBinormalModelState). A
 # marker without a curve in the classical sense gets list(problem = "noCurve").
 .rocBayesBinormalModelState <- function(jaspResults, options) {
-  if (!is.null(jaspResults[["rocBayesBinormalModelState"]]))
-    return(jaspResults[["rocBayesBinormalModelState"]]$object)
+  restored <- .rocReadState(jaspResults, "rocBayesBinormalModelState")
+  if (!is.null(restored))
+    return(restored)
 
   results <- .rocBayesGetFits(jaspResults)
   usable <- Filter(function(marker) is.null(results$fits[[marker]]$problem), results$markers)
@@ -491,10 +492,7 @@
   for (marker in setdiff(results$markers, usable))
     models[[marker]] <- list(problem = "noCurve")
 
-  state <- createJaspState(models)
-  state$dependOn(.rocBayesBinormalDependencies(options))
-  jaspResults[["rocBayesBinormalModelState"]] <- state
-  models
+  .rocWriteState(jaspResults, "rocBayesBinormalModelState", models, .rocBayesBinormalDependencies(options))
 }
 
 # Summary of b ----
@@ -754,6 +752,8 @@
     container[["binormalPlot"]] <- plots
   }
 
+  # A plot made in this run is always filled (.rocPlotToFill); one kept from the previous run only if it is empty.
+  created <- character(0)
   for (k in seq_along(markers)) {
     marker <- markers[k]
     if (is.null(plots[[marker]])) {
@@ -761,6 +761,7 @@
       plot$dependOn(c("binormalPlotBand", "binormalPlotBandLevel"))
       plot$position <- k
       plots[[marker]] <- plot
+      created <- c(created, marker)
     }
   }
 
@@ -771,7 +772,7 @@
   models  <- .rocBayesBinormalModelState(jaspResults, options)
   for (marker in markers) {
     plot <- plots[[marker]]
-    if (is.null(plot$plotObject))
+    if (.rocPlotToFill(plot, marker, created))
       .rocBayesBinormalFillPlot(plot, results$fits[[marker]], models[[marker]], options)
   }
 }
@@ -903,7 +904,8 @@
     band <- .rocBayesBinormalClipBand(.rocBayesBinormalBand(model, info$nPositive, info$nNegative,
                                                             options[["binormalPlotBandLevel"]]), limits)
   }
-  plot$plotObject <- .rocBayesBinormalPlotObject(points, line, band, breaks)
+  .rocSetPlotObject(plot, ".rocBayesBinormalPlotObject",
+                    list(points = points, line = line, band = band, breaks = breaks))
 }
 
 # The ggplot of the binormal plot. Layers in plotQQnorm's order (line, band, points), its colours (line "darkred" with

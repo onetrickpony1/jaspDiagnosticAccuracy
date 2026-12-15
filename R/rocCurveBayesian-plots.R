@@ -60,7 +60,9 @@
                               "priorAndPosteriorPlotAdditionalInfo", "priorAndPosteriorPlotCiLevel"),
     bfRobustnessPlot      = c("alternative", "bayesFactorType", "bfRobustnessPlot", "bfRobustnessPlotAdditionalInfo"))
 
-  # All empty plots first, then each is filled, so the output does not jump while the plots are computed.
+  # All empty plots first, then each is filled, so the output does not jump while the plots are computed. A plot made
+  # in this run is always filled (.rocPlotToFill); one kept from the previous run is filled only if it is empty.
+  created <- character(0)
   for (k in seq_along(markers)) {
     marker <- markers[k]
     container <- outer[[marker]]
@@ -76,6 +78,7 @@
         plot$dependOn(dependencies[[name]])
         plot$position <- i
         container[[name]] <- plot
+        created <- c(created, paste(marker, name))
       }
     }
   }
@@ -87,10 +90,10 @@
     container <- outer[[marker]]
     model <- models[[marker]]
     plot <- container[["priorAndPosteriorPlot"]]
-    if (wanted[["priorAndPosteriorPlot"]] && is.null(plot$plotObject))
+    if (wanted[["priorAndPosteriorPlot"]] && .rocPlotToFill(plot, paste(marker, "priorAndPosteriorPlot"), created))
       .rocBayesFillPriorPosterior(plot, model, options)
     plot <- container[["bfRobustnessPlot"]]
-    if (wanted[["bfRobustnessPlot"]] && is.null(plot$plotObject))
+    if (wanted[["bfRobustnessPlot"]] && .rocPlotToFill(plot, paste(marker, "bfRobustnessPlot"), created))
       .rocBayesFillRobustness(plot, .rocBayesRobustnessResult(jaspResults, options, marker, model), options)
   }
 }
@@ -201,15 +204,6 @@
   transform
 }
 
-# Calls a jaspGraphs plot function with evaluated arguments (do.call), inside try. JASP keeps every plot object in
-# the state file, and an argument passed as a promise that the function never forces (for example CRItxt without
-# "Additional info") keeps the caller's frame alive inside the plot. That frame holds the jaspPlot and through it
-# all of jaspResults, which made each saved plot hundreds of MB and every rerun slow. With do.call the arguments
-# are values.
-.rocBayesCallClean <- function(fun, args) {
-  try(do.call(fun, args), silent = TRUE)
-}
-
 .rocBayesFillPriorPosterior <- function(plot, model, options) {
   alternative <- options[["alternative"]]
   logBF <- model$bf$logBF[[alternative]]
@@ -224,7 +218,7 @@
   addInfo <- isTRUE(options[["priorAndPosteriorPlotAdditionalInfo"]])
   bfH1H0 <- options[["bayesFactorType"]] != "BF01"
 
-  p <- .rocBayesCallClean(jaspGraphs::PlotPriorAndPosterior, list(
+  .rocSetPlotObject(plot, ".rocBayesPriorPosteriorPlotObject", list(
     dfLines    = data$dfLines,
     dfPoints   = data$dfPoints,
     BF         = if (addInfo) (if (bfH1H0) exp(logBF) else exp(-logBF)),
@@ -233,19 +227,22 @@
     CRItxt     = gettextf("%s%% CI: ", .rocBayesLevelText(level)),
     bfType     = if (bfH1H0) "BF10" else "BF01",
     hypothesis = .rocBayesGraphHypothesis(alternative),
-    xName      = "\u03b4"
+    xRange     = range(data$xticks)
   ))
-  if (isTryError(p)) {
-    plot$setError(.extractErrorMessage(p))
-    return()
-  }
+}
 
-  xRange <- range(data$xticks)
+# The prior and posterior plot from its data only (.rocSetPlotObject): jaspGraphs::PlotPriorAndPosterior, called with
+# evaluated arguments (an argument it never forces would otherwise keep a frame alive inside the plot), and the AUC
+# axis on its main graph.
+.rocBayesPriorPosteriorPlotObject <- function(dfLines, dfPoints, BF, CRI, median, CRItxt, bfType, hypothesis, xRange) {
+  p <- do.call(jaspGraphs::PlotPriorAndPosterior, list(dfLines = dfLines, dfPoints = dfPoints, BF = BF, CRI = CRI,
+                                                       median = median, CRItxt = CRItxt, bfType = bfType,
+                                                       hypothesis = hypothesis, xName = "\u03b4"))
   if (inherits(p, "jaspGraphsPlot"))
     p[["mainGraph"]] <- .rocBayesAddAucAxis(p[["mainGraph"]], xRange)
   else
     p <- .rocBayesAddAucAxis(p, xRange)
-  plot$plotObject <- p
+  p
 }
 
 # Robustness plot ----
@@ -281,7 +278,7 @@
                 greater  = if (bfH1H0) "['+'][0]" else "[0]['+']",
                 less     = if (bfH1H0) "['-'][0]" else "[0]['-']")
 
-  dfPoints <- NULL
+  points <- NULL
   addInfo <- isTRUE(options[["bfRobustnessPlotAdditionalInfo"]])
   if (addInfo) {
     label1 <- c(gettextf("max BF%s", sub), gettext("user prior"), gettext("wide prior"), gettext("ultrawide prior"))
@@ -295,28 +292,32 @@
                 paste0(bfName, "==", shown(value("wide"))),
                 paste0(bfName, "==", shown(value("ultrawide"))))
     label2[1] <- gsub(pattern = "\\s+", "~", label2[1])
-    dfPoints <- data.frame(
-      x = c(curve$r[iMax], options[["priorWidth"]], 1, sqrt(2)),
-      y = c(y[iMax], value("user"), value("wide"), value("ultrawide")),
-      g = label1,
-      label1 = jaspGraphs::parseThis(label1),
-      label2 = jaspGraphs::parseThis(label2),
-      stringsAsFactors = FALSE)
+    points <- list(x = c(curve$r[iMax], options[["priorWidth"]], 1, sqrt(2)),
+                   y = c(y[iMax], value("user"), value("wide"), value("ultrawide")),
+                   label1 = label1, label2 = label2)
   }
 
-  p <- .rocBayesCallClean(jaspGraphs::PlotRobustnessSequential, list(
+  .rocSetPlotObject(plot, ".rocBayesRobustnessPlotObject", list(
     dfLines     = dfLines,
-    dfPoints    = dfPoints,
+    points      = points,
     pointLegend = addInfo,
     xName       = gettext("Cauchy prior width"),
     hypothesis  = .rocBayesGraphHypothesis(alternative),
     bfType      = if (bfH1H0) "BF10" else "BF01"
   ))
-  if (isTryError(p)) {
-    plot$setError(.extractErrorMessage(p))
-    return()
-  }
-  plot$plotObject <- p
+}
+
+# The robustness plot from its data only (.rocSetPlotObject). The labels of the marked widths come as text and are
+# parsed here, so a recipe holds only text.
+.rocBayesRobustnessPlotObject <- function(dfLines, points, pointLegend, xName, hypothesis, bfType) {
+  dfPoints <- NULL
+  if (!is.null(points))
+    dfPoints <- data.frame(x = points$x, y = points$y, g = points$label1,
+                           label1 = jaspGraphs::parseThis(points$label1),
+                           label2 = jaspGraphs::parseThis(points$label2),
+                           stringsAsFactors = FALSE)
+  do.call(jaspGraphs::PlotRobustnessSequential, list(dfLines = dfLines, dfPoints = dfPoints, pointLegend = pointLegend,
+                                                     xName = xName, hypothesis = hypothesis, bfType = bfType))
 }
 
 # ROC plot ----
@@ -382,11 +383,11 @@
     plot$width <- room$width
     margin <- room$margin
   }
-  plot$plotObject <- .rocBayesRocPlotObject(curveData, bandData, showLegend, margin)
+  .rocSetPlotObject(plot, ".rocBayesRocPlotObject",
+                    list(curveData = curveData, bandData = bandData, showLegend = showLegend, margin = margin))
 }
 
-# The ggplot of the ROC plot, made in a frame that holds only its data (see .rocBayesCallClean: ggplot2 keeps the
-# frame a plot and its layers are made in).
+# The ggplot of the ROC plot, from its data only (.rocSetPlotObject).
 .rocBayesRocPlotObject <- function(curveData, bandData, showLegend, margin) {
   breaks <- seq(0, 1, by = 0.2)
   p <- ggplot2::ggplot() +

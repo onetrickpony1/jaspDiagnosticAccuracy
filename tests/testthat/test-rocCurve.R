@@ -1637,7 +1637,7 @@ plotObject <- function(results, name) {
   el <- findElement(results[["results"]], name)
   testthat::expect_false(is.null(el), label = paste(name, "exists"))
   testthat::expect_false(identical(el[["status"]], "error"), label = paste(name, "has no error"))
-  results[["state"]][["figures"]][[el[["data"]]]][["obj"]]
+  materializePlot(results[["state"]][["figures"]][[el[["data"]]]][["obj"]])
 }
 
 test_that("Plots render without captions, and a marker without a curve is left out", {
@@ -2467,4 +2467,107 @@ test_that("Holm leaves out a pair without a p value and says so", {
   expect_equal(as.numeric(pick("b", "c")$pHolm), expected[2], tolerance = 1e-12)
   expect_match(footnoteText(table), "Holm's method adjusts p for 2 comparisons. Pairs without a p value are not counted.",
                fixed = TRUE)
+})
+
+# Plots and states kept between runs ----
+# As test-rocCurveBayesian-slots.R: a plot made in this run is filled even when its slot already holds the object of
+# another plot, and a restored state that holds the object of another state is computed again.
+test_that("ROC and threshold plots made in this run are filled even when their slot holds another plot's object", {
+  stale <- ggplot2::ggplot() + ggplot2::ggtitle("STALE")
+  testthat::local_mocked_bindings(createJaspPlot = function(...) {
+    plot <- jaspBase::createJaspPlot(...)
+    plot$plotObject <- stale
+    plot
+  }, .package = "jaspDiagnosticAccuracy")
+  options <- rocOptions("s100b")
+  options$rocPlot <- TRUE
+  options$thresholdPlot <- TRUE
+  results <- jaspTools::runAnalysis(analysisName, asahData(), options)
+  expectNoError(results)
+  for (name in c("rocPlot", "thresholdPlot")) {
+    p <- plotObject(results, name)
+    expect_false(identical(p$labels$title, "STALE"), label = paste(name, "is stale"))
+  }
+  # The ROC plot draws the curve of s100b: the area under the drawn path is pROC's AUC.
+  fit <- pROC::roc(asahData()$outcome, asahData()$s100b, levels = c("Good", "Poor"), direction = "<", quiet = TRUE)
+  curve <- ggplot2::ggplot_build(plotObject(results, "rocPlot"))$data[[2]]
+  area <- sum(diff(curve$x) * (utils::head(curve$y, -1) + utils::tail(curve$y, -1)) / 2)
+  expect_equal(area, as.numeric(pROC::auc(fit)), tolerance = 1e-12)
+})
+
+test_that("A restored state that holds the object of another state is computed again (classical)", {
+  # The bootstrap AUCs take the slot of the per-marker data before the rerun, as when a new state gets the slot of a
+  # restored one in JASP. The rerun must give the AUC table of a run without kept states.
+  df <- asahData()
+  first <- rocOptions("s100b")
+  first$cutoffTable <- FALSE
+  first$aucCiMethod <- "bootstrap"
+  first$bootstrapSamples <- 200
+  first$setSeed <- TRUE
+  second <- first
+  second$ciLevel <- 0.9
+  expected <- jaspTools::runAnalysis(analysisName, df, second)
+  expectNoError(expected)
+
+  stateDir <- tempfile("rocslots")
+  dir.create(stateDir)
+  jaspBase:::setSaveLocation(stateDir, "jaspResults.json")
+  jaspBase:::setWriteSealLocation(stateDir, "seal.txt")
+  hadStateFile <- exists(".requestStateFileNameNative", envir = globalenv(), inherits = FALSE)
+  oldStateFile <- if (hadStateFile) get(".requestStateFileNameNative", envir = globalenv(), inherits = FALSE)
+  assign(".requestStateFileNameNative", function() list(root = stateDir, relativePath = "state.RData"), globalenv())
+  on.exit({
+    jaspBase:::setSaveLocation("", "")
+    jaspBase:::setWriteSealLocation("", "")
+    if (hadStateFile)
+      assign(".requestStateFileNameNative", oldStateFile, envir = globalenv())
+    else
+      rm(".requestStateFileNameNative", envir = globalenv())
+    unlink(stateDir, recursive = TRUE)
+  }, add = TRUE)
+
+  results <- jaspTools::runAnalysis(analysisName, df, first)
+  expectNoError(results)
+  state <- results[["state"]]
+  save(state, file = file.path(stateDir, "state.RData"))
+  # The bootstrap AUCs go into the slot of the per-marker data, in the environment where jaspResults keeps the objects
+  # of the states outside JASP (jaspBase, .plotStateStorage), as a new state that gets the slot of a restored one.
+  other <- state[["other"]]
+  isFits <- vapply(other, function(x) is.list(x) && all(c("outcome", "markers", "fits") %in% names(x)), TRUE)
+  isBoot <- vapply(other, function(x) is.list(x) && identical(names(x), "s100b"), TRUE)
+  expect_identical(c(sum(isFits), sum(isBoot)), c(1L, 1L))
+  storage <- jaspBase:::.plotStateStorage
+  assign(names(other)[isFits], get(names(other)[isBoot], envir = storage), envir = storage)
+
+  results <- jaspTools::runAnalysis(analysisName, df, second)
+  expectNoError(results)
+  expect_identical(getRows(results, "aucTable"), getRows(expected, "aucTable"))
+})
+
+test_that("Each plot object holds only what it draws (classical)", {
+  options <- rocOptions(c("s100b", "ndka"))
+  options$rocPlot <- TRUE
+  options$thresholdPlot <- TRUE
+  df <- asahData()
+  if (utils::getFromNamespace(".rocPlotRecipes", "jaspDiagnosticAccuracy")()) {
+    results <- jaspTools::runAnalysis(analysisName, df, options)
+    expectNoError(results)
+    for (name in c("rocPlot", "thresholdPlot")) {
+      el <- findElement(results[["results"]], name)
+      obj <- results[["state"]][["figures"]][[el[["data"]]]][["obj"]]
+      expect_s3_class(obj, "jaspPlotRecipe")
+      expect_lt(length(serialize(obj, NULL)), 2e5, label = paste(name, "bytes"))
+    }
+  }
+  # Without recipes the plots are made in a frame that holds only their data.
+  testthat::local_mocked_bindings(.rocPlotRecipes = function() FALSE, .package = "jaspDiagnosticAccuracy")
+  results <- jaspTools::runAnalysis(analysisName, df, options)
+  expectNoError(results)
+  for (name in c("rocPlot", "thresholdPlot")) {
+    p <- plotObject(results, name)
+    expect_true(ggplot2::is_ggplot(p))
+    held <- ls(p$plot_env, all.names = TRUE)
+    expect_false(any(c("jaspResults", "options", "plot", "results") %in% held),
+                 label = paste(name, "frame holds", paste(held, collapse = " ")))
+  }
 })

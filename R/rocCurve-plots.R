@@ -15,6 +15,48 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #
 
+# Plot objects ----
+# JASP keeps the object of every plot in the analysis state, to redraw the plot at another size or after plot
+# editing, and saves that state after each run. A ggplot keeps the environments its layers, scales and functions were
+# made in, and with ggplot2 4 these reach far beyond the plot's own data. With the R packages of the JASP 0.98.1
+# Flatpak each plot object of this module came to about 200 MB for the aSAH data, and in JASP the saved state of one
+# analysis passed 1 GB, which made every run slow to start and to stop. So the module keeps a plot as a recipe where
+# JASP can draw one (jaspGraphs::createJaspPlotRecipe, drawn by jaspBase): the name of the function that builds the
+# plot and the data it draws, nothing else. Where it cannot, the state keeps the plot itself, built by the same
+# function from its data alone, so it holds no frame of the analysis (no jaspResults, options or model draws). The
+# plot is built here in both cases, so that an error shows as the plot's error.
+.rocPlotRecipes <- function() {
+  exists("createJaspPlotRecipe", envir = asNamespace("jaspGraphs"), inherits = FALSE) &&
+    exists("decodeplot.jaspPlotRecipe", envir = asNamespace("jaspBase"), inherits = FALSE)
+}
+
+.rocSetPlotObject <- function(plot, builder, args) {
+  p <- .rocBuildPlot(builder, args)
+  if (isTryError(p)) {
+    plot$setError(.extractErrorMessage(p))
+    return(invisible(FALSE))
+  }
+  if (.rocPlotRecipes())
+    p <- jaspGraphs::createJaspPlotRecipe(paste0(getNamespaceName(topenv(environment())), ":::", builder), args)
+  plot$plotObject <- p
+  invisible(TRUE)
+}
+
+# Whether to fill a plot: always when it was made in this run (its key is in created), else only when it is empty.
+# JASP names the slot of a plot's object from a counter that starts again in every R process (jaspBase,
+# jaspPlot::initEnvName), and keeps the slot names of the plots it restores from the previous run. When JASP replaces
+# an R process that was slow to stop, a plot made in the new process can get the slot of a restored plot, and then
+# shows that plot's object before it is filled. A new plot is therefore never taken as filled because it holds an
+# object. A plot restored from the previous run, whose options did not change, keeps its object.
+.rocPlotToFill <- function(plot, key, created) {
+  key %in% created || is.null(plot$plotObject)
+}
+
+# Calls the builder with evaluated arguments, in a frame that holds only them.
+.rocBuildPlot <- function(builder, args) {
+  try(do.call(get(builder, envir = topenv(environment()), mode = "function"), args), silent = TRUE)
+}
+
 # Plots ----
 .rocPlot <- function(jaspResults, options, ready) {
   if (!options[["rocPlot"]])
@@ -64,34 +106,44 @@
   curveData <- do.call(rbind, curves)
   labels <- unique(curveData$marker)
   curveData$marker <- factor(curveData$marker, levels = labels)
-  breaks <- seq(0, 1, by = 0.2)
+  pointData <- NULL
+  if (length(points) > 0) {
+    pointData <- do.call(rbind, points)
+    pointData$marker <- factor(pointData$marker, levels = labels)
+  }
   # The legend shows whenever more than one marker was asked for, so that a lone remaining curve is still named
   # when the other markers have no curve.
   showLegend <- length(results$markers) > 1
+  margin <- NULL
+  if (showLegend) {
+    room <- .rocLegendRoom(c(labels, gettext("Marker")))
+    plot$width <- room$width
+    margin <- room$margin
+  }
 
+  .rocSetPlotObject(plot, ".rocRocPlotObject",
+                    list(curveData = curveData, pointData = pointData, showLegend = showLegend, margin = margin))
+}
+
+# The ggplot of the ROC plot, from its data only (.rocSetPlotObject).
+.rocRocPlotObject <- function(curveData, pointData, showLegend, margin) {
+  breaks <- seq(0, 1, by = 0.2)
   # The chance line is a segment from (0, 0) to (1, 1), so it stays inside the axes.
   p <- ggplot2::ggplot(curveData, ggplot2::aes(x = .data[["x"]], y = .data[["y"]], colour = .data[["marker"]])) +
     ggplot2::annotate("segment", x = 0, y = 0, xend = 1, yend = 1, linetype = "dashed", colour = "grey60") +
     ggplot2::geom_path(linewidth = 1)
   # The circles mark the cut-offs of the cut-off table; the help says so.
-  if (length(points) > 0) {
-    pointData <- do.call(rbind, points)
-    pointData$marker <- factor(pointData$marker, levels = labels)
+  if (!is.null(pointData))
     p <- p + ggplot2::geom_point(data = pointData, size = 3, shape = 21, fill = "white", stroke = 1.5)
-  }
   p <- p +
     jaspGraphs::scale_JASPcolor_discrete(name = gettext("Marker")) +
     jaspGraphs::scale_x_continuous(name = gettext("1 - Specificity"), breaks = breaks, limits = c(0, 1)) +
     jaspGraphs::scale_y_continuous(name = gettext("Sensitivity"), breaks = breaks, limits = c(0, 1)) +
     jaspGraphs::geom_rangeframe() +
     jaspGraphs::themeJaspRaw(legend.position = if (showLegend) "right" else "none")
-  if (showLegend) {
-    room <- .rocLegendRoom(c(labels, gettext("Marker")))
-    plot$width <- room$width
-    p <- p + ggplot2::theme(plot.margin = ggplot2::margin(r = room$margin))
-  }
-
-  plot$plotObject <- p
+  if (!is.null(margin))
+    p <- p + ggplot2::theme(plot.margin = ggplot2::margin(r = margin))
+  p
 }
 
 # Room for the legend at the right of the ROC plot, for the legend title and labels in texts. JASP lays a plot out
@@ -265,12 +317,21 @@
   xTitle <- gettext("Threshold")
   if (!faceted && axes[[1]]$offset != 0)
     xTitle <- .rocOffsetText(axes[[1]]$offset)
+  attr(plotData, "axis") <- NULL
+  .rocSetPlotObject(plot, ".rocThresholdPlotObject",
+                    list(plotData = plotData, breaksList = unname(breaksList), limits = axes[[1]]$limits,
+                         faceted = faceted, xTitle = xTitle))
+}
+
+# The ggplot of the threshold plot, from its data only (.rocSetPlotObject). The breaks function of the faceted plot
+# is made here, so it holds only the breaks.
+.rocThresholdPlotObject <- function(plotData, breaksList, limits, faceted, xTitle) {
   xScale <- if (faceted) {
     # With free x scales, ggplot2 asks for the breaks of each panel by its range, which is the range of its
     # breaks, so .rocBreaksFor finds the panel's own breaks again.
     ggplot2::scale_x_continuous(name = xTitle, breaks = function(lim) .rocBreaksFor(lim, breaksList))
   } else {
-    ggplot2::scale_x_continuous(name = xTitle, breaks = breaksList[[1]], limits = axes[[1]]$limits)
+    ggplot2::scale_x_continuous(name = xTitle, breaks = breaksList[[1]], limits = limits)
   }
 
   p <- ggplot2::ggplot(plotData, ggplot2::aes(x = .data[["threshold"]], y = .data[["value"]],
@@ -288,8 +349,7 @@
     p <- p + ggplot2::facet_wrap(~ marker, ncol = 1, scales = "free_x")
   else
     p <- p + ggplot2::ggtitle(levels(plotData$marker))
-
-  plot$plotObject <- p
+  p
 }
 
 # Pretty axis breaks (jaspGraphs::getPrettyAxisBreaks, which calls pretty(), with its default n = 5). When the
